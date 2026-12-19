@@ -1,41 +1,20 @@
 # Ubuntu 单机部署
 
-先在 Ubuntu 执行 `dpkg --print-architecture`，从 GitHub Actions 的 WebRTC branch builds 工作流下载匹配的部署包。解开下载的 ZIP，把里面的 tar.gz 上传到服务器。
-
-- **离线包** `muxagent-offline-amd64` 或 `muxagent-offline-arm64`。内含 PostgreSQL 17 和 Relay 两个镜像，不需要访问镜像仓库，也不需要 Go。推荐用于无法拉取镜像的服务器。
-- **在线包** `muxagent-docker-amd64` 或 `muxagent-docker-arm64`。体积更小，服务器需要从 Docker Hub 拉取 PostgreSQL 和 Alpine。
-
-源代码在仓库 relay 目录，许可见 LICENSE。镜像导入仅涵盖应用和数据库。Docker、Compose、Python 3 和 Nginx 需要已安装，申请新证书仍需网络。
+使用 GitHub Actions 的 WebRTC branch builds 工作流生成的 muxagent-docker-amd64 或 muxagent-docker-arm64。对应 Ubuntu 架构用 `dpkg --print-architecture` 查看。解开 GitHub 下载的 ZIP 后把里面的 tar.gz 上传至 Ubuntu。包内包含预编译好的 Relay 和密钥生成工具。源代码在仓库 relay 目录，许可见 LICENSE。
 
 需要 Linux 上的 Docker Engine、Compose v2、Python 3 及宿主机 Nginx。检查 `sudo docker compose version`。没有安装时参阅 [Docker 官方 Ubuntu 安装指南](https://docs.docker.com/engine/install/ubuntu/)。以下步骤假设域名直接解析到服务器，Nginx 直接接收公网访问，18080 未占用。只需公网 TCP 443 和签发证书与跳转用的 TCP 80。保留管理用 SSH。局域网和 WebRTC 直连失败后使用 WSS 中转。服务器无需提供 UDP 服务。
 
-## 1. 离线部署或从在线包切换
+## 1. 首次部署
 
-在原有 deploy 目录的上一级执行。新包保留原 Compose 项目名 muxagent、数据库卷名和配置路径。若之前用过自定义项目名，继续使用相同的项目名。已有数据时先按第 4 节备份。**不要删除 state/ 或执行 `docker compose down -v`。** 即使原先拉取 PostgreSQL 失败，已经生成的密钥也可以继续使用。
-
-```bash
-DOMAIN=relay.example.com
-tar -xzf "muxagent-offline-$(dpkg --print-architecture).tar.gz"
-cd deploy
-sha256sum -c images.sha256 && sudo docker load -i images.tar
-if [ ! -d state ]; then python3 init.py "$DOMAIN"; fi
-sudo docker compose up -d --no-build --pull never --wait
-sudo docker compose ps
-curl -fsS http://127.0.0.1:18080/health
-```
-
-将域名改为自己的域名。校验或导入出错时先停止，核对传输完整性、磁盘空间和架构。镜像使用独立标签，导入不会修改宿主机已有的 postgres 标签。若之前修改过 compose.yaml，解压前先备份并核对修改。已配置 Nginx 和客户端时可直接运行 `python3 verify.py "$DOMAIN"`，无需重新配对。
-
-日常重启执行 `sudo docker compose restart`。更新时导入新包中的镜像，再执行上面的启动命令。不要给离线包添加 `--build`。参考 [Docker 镜像导入](https://docs.docker.com/reference/cli/docker/image/load/) 和 [Compose 启动选项](https://docs.docker.com/reference/cli/docker/compose/up/)。
-
-### 使用在线包时
+将下面的域名替换成你自己的域名，并在同一个终端执行后续步骤。
 
 ```bash
 DOMAIN=relay.example.com
 tar -xzf "muxagent-docker-$(dpkg --print-architecture).tar.gz"
 cd deploy
-if [ ! -d state ]; then python3 init.py "$DOMAIN"; fi
+python3 init.py "$DOMAIN"
 sudo docker compose up -d --build --wait
+sudo docker compose ps
 curl -fsS http://127.0.0.1:18080/health
 ```
 
@@ -96,7 +75,7 @@ umask 077
 sudo docker compose exec -T db sh -c 'PGPASSWORD="$RELAY_DB_PASSWORD" pg_dump -U muxrelay -Fc muxrelay' > "muxrelay-$(date +%Y%m%d-%H%M%S).dump"
 ```
 
-升级前备份，将新版本包解压覆盖原部署文件，保留 state/，按第 1 节对应的包类型导入并启动。不要重新初始化或删除数据卷。普通停止可用 `sudo docker compose down`。默认 Compose 项目名 muxagent，避免与现有同名项目冲突。
+升级前备份，将新版本包解压覆盖原部署文件，保留 state/，进入 deploy 目录运行 `sudo docker compose up -d --build --wait`。不要重新初始化或删除数据卷。普通停止可用 `sudo docker compose down`。默认 Compose 项目名 muxagent，避免与现有同名项目冲突。
 
 ## 从源码准备同样的文件
 
