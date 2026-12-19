@@ -1,0 +1,84 @@
+name: WebRTC branch builds
+
+on:
+  push:
+    branches: [codex/webrtc-direct]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webrtc-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [darwin, linux, windows]
+        arch: [amd64, arm64]
+    env:
+      CGO_ENABLED: "0"
+      GOOS: ${{ matrix.os }}
+      GOARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: |
+            cli/go.sum
+            relay/go.sum
+      - name: Build CLI
+        working-directory: cli
+        run: |
+          mkdir -p ../out
+          go build -mod=readonly -trimpath -ldflags="-s -w" -o "../out/muxagent$(go env GOEXE)" ./cmd/muxagent
+      - name: Build Linux relay
+        if: matrix.os == 'linux'
+        working-directory: relay
+        run: go build -mod=readonly -trimpath -ldflags="-s -w" -o ../out/muxagent-relay .
+      - name: Package binaries with executable permissions
+        run: tar -czf "muxagent-$GOOS-$GOARCH.tar.gz" -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muxagent-${{ matrix.os }}-${{ matrix.arch }}
+          path: muxagent-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.35.7'
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --debug --no-pub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muxagent-android-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - run: flutter test --no-pub test/data/services/ws
