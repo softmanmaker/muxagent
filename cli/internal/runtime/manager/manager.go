@@ -739,6 +739,7 @@ func (m *Manager) resolveSettings(id config.RuntimeID, settings config.RuntimeSe
 			return config.RuntimeSettings{}, fmt.Errorf("resolve runtime %q: %w", id, err)
 		}
 		settings.Command = resolved
+		settings.Args = codexbin.CatalogArgs(settings.Args, settings.Env)
 		log.Printf("[runtime] resolved %s: %s", id, resolved)
 	} else if id == config.RuntimeCopilot {
 		settings = resolveCopilotSettings(settings)

@@ -308,6 +308,10 @@ func (c *Client) loadSession(ctx context.Context, sessionID, cwd, permissionMode
 		setConfigOptionCurrentValue(loadResp.ConfigOptions, "mode", permissionMode)
 	}
 
+	// A phone may have saved a selection from an obsolete fallback catalog.
+	if c.cfg.RuntimeID == "codex" && !canRestoreModel(loadResp, model) {
+		model = ""
+	}
 	// Re-apply model if non-default.
 	modelApplied := false
 	if model != "" && model != "default" {
@@ -353,6 +357,20 @@ func (c *Client) loadSession(ctx context.Context, sessionID, cwd, permissionMode
 
 	clearState = false
 	return loadResp, c.finishLoadCapture(), nil
+}
+
+func canRestoreModel(resp acpprotocol.LoadSessionResponse, model string) bool {
+	option, ok := modelConfigOptionFromState(resp.ConfigOptions, resp.Models)
+	if !ok {
+		return true
+	}
+	values := option.Options.Flatten()
+	for _, value := range values {
+		if value.Value == model {
+			return true
+		}
+	}
+	return len(values) == 0
 }
 
 // ListSessions calls session/list on the ACP agent and returns session summaries.

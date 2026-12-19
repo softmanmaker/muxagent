@@ -202,3 +202,19 @@ func TestBuildToolEventCompletedReadStillExtractsOutput(t *testing.T) {
 		t.Fatalf("diffs = %#v, want nil", toolEvent.App.Diffs)
 	}
 }
+
+func TestCanRestoreModel(t *testing.T) {
+	resp := acpprotocol.LoadSessionResponse{}
+	if !canRestoreModel(resp, "legacy") {
+		t.Fatal("without a catalog, let the adapter decide")
+	}
+	resp.ConfigOptions = []acpprotocol.SessionConfigOption{{
+		ID: "model", CurrentValue: "current",
+		Options: acpprotocol.SessionConfigSelectOptions{
+			Ungrouped: []acpprotocol.SessionConfigSelectOption{{Value: "current"}, {Value: "other"}},
+		},
+	}}
+	if canRestoreModel(resp, "legacy") || !canRestoreModel(resp, "other") {
+		t.Fatal("only models in the current catalog should be restored")
+	}
+}
