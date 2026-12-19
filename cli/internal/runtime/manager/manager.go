@@ -17,6 +17,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/acpprotocol"
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/codexbin"
+	"github.com/LaLanMo/muxagent/cli/internal/codexsession"
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	"github.com/LaLanMo/muxagent/cli/internal/runtime"
@@ -331,6 +332,9 @@ func (m *Manager) LoadSessionScoped(
 	)
 	m.setSessionRuntime(sessionID, rid)
 	m.persistSessionSnapshot(sessionID, rid, cwd, resp.ConfigOptions)
+	if rid == config.RuntimeCodex && !config.IsRuntimeCommandOverridden(rid) {
+		events = codexsession.FillMissingMessages(ctx, sessionID, events)
+	}
 	return string(rid), resp, events, nil
 }
 

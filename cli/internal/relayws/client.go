@@ -481,7 +481,7 @@ func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCR
 }
 
 func (c *Client) replyRPC(session *Session, msgID string, result any, respErr string, relayOnly bool) {
-	respBytes, err := appwire.MarshalRPCResponse(result, respErr)
+	respBytes, err := marshalPhoneResponse(result, respErr)
 	if err != nil {
 		log.Printf("rpc marshal response: %v", err)
 		return
