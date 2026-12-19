@@ -20,6 +20,8 @@ type Session struct {
 	machineID string
 	connEpoch uint64
 	key       [32]byte
+	direct    directPeer
+	eventSeq  uint64 // guarded by Client.writeMu
 }
 
 func newSession(machineID string, key [32]byte, connEpoch uint64) *Session {

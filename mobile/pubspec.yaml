@@ -39,6 +39,7 @@ dependencies:
 
   # QR code scanning
   mobile_scanner: ^6.0.0
+  flutter_webrtc: ^1.8.0
 
   # HTTP client
   http: ^1.2.0

@@ -78,6 +78,8 @@
 		<string>fetch</string>
 		<string>remote-notification</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>MuxAgent uses your local network to connect directly to your paired computer.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera access is required to scan QR codes for device pairing</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -12,8 +12,10 @@ import '../../../domain/master_key.dart';
 import '../../../domain/paired_machine.dart';
 
 import 'base_ws_client.dart';
+import 'direct_peer.dart';
 import 'models/rpc_transport_models.dart';
 import 'models/ws_models.dart';
+import 'ordered_transport_events.dart';
 import 'session_crypto.dart';
 import 'transport_error_classifier.dart';
 import '../../repositories/session_manager.dart';
@@ -47,6 +49,8 @@ class RelayWsClient {
   final _machineStatus = StreamController<WsMachineStatus>.broadcast();
 
   final Map<String, PairedMachine> _machines = {};
+  final Map<String, DirectPeer> _directPeers = {};
+  final Map<String, OrderedTransportEvents<WsEvent>> _orderedEvents = {};
   MasterKey? _masterKey;
   String? _connectedRelayHttpUrl;
 
@@ -56,7 +60,9 @@ class RelayWsClient {
     required SessionManager sessions,
   }) : _sessions = sessions,
        _crypto = crypto,
-       _tokens = tokens;
+       _tokens = tokens {
+    _sessions.activeSessionIdsListenable.addListener(_pruneSessionTransports);
+  }
 
   Stream<WsEvent> get events => _events.stream;
   Stream<WsErrorMessage> get errors => _errors.stream;
@@ -253,25 +259,33 @@ class RelayWsClient {
       Uint8List.fromList(payloadBytes),
     );
     final completer = _sessions.registerPendingRpc(machineId, msgId);
+    // Invalidation can finish the RPC while native transport is sending.
+    completer.future.ignore();
     try {
-      _ws.sendJson(
+      await _sendEncrypted(
         WsEncryptedMessage(
           type: WsMessageType.rpc.value,
           machineId: machineId,
           msgId: msgId,
           nonce: encrypted.nonceB64,
           ciphertext: encrypted.ciphertextB64,
-        ).toJson(),
+        ),
+        session,
+        relayOnly: method == directOfferMethod,
       );
     } catch (e) {
       _sessions.failPendingRpc(machineId, msgId, e);
-      await _handleMachineTransportFailure(machineId, e);
+      if (method != directOfferMethod) {
+        await _handleMachineTransportFailure(machineId, e);
+      }
       rethrow;
     }
     try {
       return await completer.future;
     } catch (e) {
-      await _handleMachineTransportFailure(machineId, e);
+      if (method != directOfferMethod) {
+        await _handleMachineTransportFailure(machineId, e);
+      }
       rethrow;
     }
   }
@@ -322,12 +336,15 @@ class RelayWsClient {
 
   Future<void> close() async {
     await resetConnection();
+    _sessions.activeSessionIdsListenable.removeListener(
+      _pruneSessionTransports,
+    );
     await _events.close();
     await _errors.close();
     await _machineStatus.close();
   }
 
-  void _handleMessage(String raw) async {
+  void _handleMessage(String raw, {String? directMachineId}) async {
     Map<String, dynamic> msg;
     try {
       msg = jsonDecode(raw) as Map<String, dynamic>;
@@ -336,6 +353,13 @@ class RelayWsClient {
     }
     final type = WsMessageType.fromValue(msg['type'] as String?);
     if (type == null) {
+      return;
+    }
+    if (directMachineId != null &&
+        (msg['machine_id'] != directMachineId ||
+            (type != WsMessageType.rpc &&
+                type != WsMessageType.response &&
+                type != WsMessageType.event))) {
       return;
     }
 
@@ -348,7 +372,10 @@ class RelayWsClient {
           _registeredCompleter = null;
           return;
         case WsMessageType.sessionAck:
-          await _handleSessionAck(WsSessionAck.fromJson(msg));
+          await _handleSessionAck(
+            WsSessionAck.fromJson(msg),
+            supportsDirect: msg['webrtc'] == true,
+          );
           return;
         case WsMessageType.sessionEnd:
           _sessions.invalidateSession(
@@ -395,7 +422,10 @@ class RelayWsClient {
     }
   }
 
-  Future<void> _handleSessionAck(WsSessionAck msg) async {
+  Future<void> _handleSessionAck(
+    WsSessionAck msg, {
+    required bool supportsDirect,
+  }) async {
     final machineId = msg.machineId;
     final machineEphemeralPub = msg.machineEphemeralPub;
     final signature = msg.signature;
@@ -450,11 +480,106 @@ class RelayWsClient {
       Uint8List.fromList(sharedBytes),
       transcript,
     );
-    _sessions.activateSession(
-      machineId,
-      SessionCrypto(machineId: machineId, key: sessionKey),
+    if (!identical(
+      _sessions.getClientEphemeralKeyPair(machineId),
+      clientEphemeralKeyPair,
+    )) {
+      return;
+    }
+    final session = SessionCrypto(machineId: machineId, key: sessionKey);
+    _orderedEvents.remove(machineId)?.close();
+    _orderedEvents[machineId] = OrderedTransportEvents(
+      deliver: _events.add,
+      onGap: () {
+        if (identical(_sessions.getSession(machineId), session)) {
+          unawaited(resetConnection(reason: 'event stream interrupted'));
+        }
+      },
     );
+    _sessions.activateSession(machineId, session);
     _sessions.completeSession(machineId);
+    if (supportsDirect) {
+      unawaited(_connectDirect(session));
+    }
+  }
+
+  void _pruneSessionTransports() {
+    for (final machineId in _orderedEvents.keys.toList()) {
+      if (!_sessions.hasSession(machineId)) {
+        _orderedEvents.remove(machineId)?.close();
+      }
+    }
+    for (final machineId in _directPeers.keys.toList()) {
+      if (!_sessions.hasSession(machineId)) {
+        final peer = _directPeers.remove(machineId)!;
+        unawaited(_closeDirect(peer));
+      }
+    }
+  }
+
+  Future<void> _closeDirect(DirectPeer peer) async {
+    try {
+      await peer.close();
+    } catch (error) {
+      debugPrint('[WebRTC] peer cleanup failed: ${error.runtimeType}');
+    }
+  }
+
+  Future<void> _connectDirect(SessionCrypto session) async {
+    final machineId = session.machineId;
+    final peer = DirectPeer();
+    final previous = _directPeers[machineId];
+    _directPeers[machineId] = peer;
+    if (previous != null) unawaited(_closeDirect(previous));
+    try {
+      await peer.connect(
+        exchangeOffer: (offer) async {
+          if (!identical(_sessions.getSession(machineId), session)) {
+            throw StateError('session ended');
+          }
+          return callRpcDecoded(
+            machineId: machineId,
+            method: directOfferMethod,
+            params: {'sdp': offer},
+            decode: (json) => json['sdp'] as String,
+          );
+        },
+        onMessage: (raw) {
+          if (identical(_directPeers[machineId], peer) &&
+              identical(_sessions.getSession(machineId), session)) {
+            _handleMessage(raw, directMachineId: machineId);
+          }
+        },
+      );
+      if (identical(_directPeers[machineId], peer)) {
+        debugPrint('[WebRTC] direct data channel ready');
+      }
+    } catch (_) {
+      if (identical(_directPeers[machineId], peer)) {
+        _directPeers.remove(machineId);
+      }
+      await _closeDirect(peer);
+    }
+  }
+
+  Future<void> _sendEncrypted(
+    WsEncryptedMessage message,
+    SessionCrypto session, {
+    bool relayOnly = false,
+  }) async {
+    final machineId = session.machineId;
+    if (!identical(_sessions.getSession(machineId), session)) {
+      throw StateError('session ended');
+    }
+    final payload = message.toJson();
+    final peer = _directPeers[machineId];
+    if (!relayOnly && peer != null && await peer.send(jsonEncode(payload))) {
+      return;
+    }
+    if (!identical(_sessions.getSession(machineId), session)) {
+      throw StateError('session ended');
+    }
+    _ws.sendJson(payload);
   }
 
   Future<void> _handleResponse(WsEncryptedMessage msg) async {
@@ -490,10 +615,14 @@ class RelayWsClient {
     final msgId = msg.msgId;
     final nonce = msg.nonce;
     final ciphertext = msg.ciphertext;
-    final session = _sessions.getSession(machineId);
-    if (session == null) {
-      return;
+    final state = _sessions.getState(machineId);
+    final pendingSession = state?.sessionCompleter;
+    if (pendingSession != null && state?.session == null) {
+      await pendingSession.future;
     }
+    if (!identical(_sessions.getState(machineId), state)) return;
+    final session = state?.session;
+    if (session == null) return;
     Uint8List plaintext;
     try {
       plaintext = await session.decrypt(
@@ -506,12 +635,17 @@ class RelayWsClient {
       return;
     }
     final decoded = jsonDecode(utf8.decode(plaintext)) as Map<String, dynamic>;
-    _events.add(
-      WsEvent(
-        type: WsMessageType.event.value,
-        payload: enrichEventPayloadWithMachineId(decoded, machineId),
-      ),
+    if (!identical(_sessions.getSession(machineId), session)) return;
+    final event = WsEvent(
+      type: WsMessageType.event.value,
+      payload: enrichEventPayloadWithMachineId(decoded, machineId),
     );
+    final order = _orderedEvents[machineId];
+    if (order == null) {
+      _events.add(event);
+    } else {
+      order.add(msgId, event);
+    }
   }
 
   Future<bool> _verifySignature(
@@ -643,14 +777,15 @@ class RelayWsClient {
       msgId,
       Uint8List.fromList(payloadBytes),
     );
-    _ws.sendJson(
+    await _sendEncrypted(
       WsEncryptedMessage(
         type: WsMessageType.response.value,
         machineId: machineId,
         msgId: msgId,
         nonce: encrypted.nonceB64,
         ciphertext: encrypted.ciphertextB64,
-      ).toJson(),
+      ),
+      session,
     );
   }
 }

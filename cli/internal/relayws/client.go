@@ -387,6 +387,7 @@ func (c *Client) handleSessionInit(connEpoch uint64, msg SessionInitMessage) err
 		MachineID:           c.machineID,
 		MachineEphemeralPub: machineEphemeralPubB64,
 		Signature:           ackSig,
+		WebRTC:              true,
 	}); err != nil {
 		return err
 	}
@@ -400,6 +401,10 @@ func (c *Client) handleRPC(connEpoch uint64, enc EncryptedMessage) {
 	if session == nil || session.connEpoch != connEpoch {
 		return
 	}
+	c.handleSessionRPC(session, enc, false)
+}
+
+func (c *Client) handleSessionRPC(session *Session, enc EncryptedMessage, direct bool) {
 	plaintext, err := session.decrypt(string(enc.Type), enc.MsgID, enc.Nonce, enc.Ciphertext)
 	if err != nil {
 		return
@@ -413,7 +418,12 @@ func (c *Client) handleRPC(connEpoch uint64, enc EncryptedMessage) {
 	var result any
 	var respErr string
 
-	if payload.Method == "echo" {
+	if payload.Method == directOfferMethod {
+		if direct {
+			return
+		}
+		result, respErr = c.answerDirectOffer(session, payload.Params)
+	} else if payload.Method == "echo" {
 		params, err := appwire.DecodeEchoParams(payload.Params)
 		if err != nil {
 			respErr = "invalid echo params: " + err.Error()
@@ -441,7 +451,7 @@ func (c *Client) handleRPC(connEpoch uint64, enc EncryptedMessage) {
 		MsgID:      enc.MsgID,
 		Nonce:      nonce,
 		Ciphertext: ciphertext,
-	}); err != nil && !isExpectedRelayDrop(err) {
+	}, payload.Method == directOfferMethod); err != nil && !isExpectedRelayDrop(err) {
 		log.Printf("rpc write response: %v", err)
 	}
 }
@@ -532,12 +542,15 @@ func (c *Client) DeliverLiveEvent(event appwire.Event) error {
 // deliverEvent encrypts an already-normalized app transport event and sends it
 // to the connected client via WS.
 func (c *Client) deliverEvent(event appwire.Event, includeHints bool) error {
-	msgID := uuid.New().String()
 	body, err := marshalEvent(event)
 	if err != nil {
 		return err
 	}
 	return c.writeEncryptedForActiveSession(func(session *Session) (EncryptedMessage, error) {
+		// The message ID is authenticated, so the phone can order events
+		// arriving on independent WebSocket and DataChannel streams.
+		session.eventSeq++
+		msgID := fmt.Sprintf("webrtc-event-%d", session.eventSeq)
 		nonce, ciphertext, err := session.encrypt(string(MessageTypeEvent), msgID, body)
 		if err != nil {
 			return EncryptedMessage{}, err
@@ -625,8 +638,7 @@ func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 	if c.connEpoch != connEpoch {
 		return
 	}
-	c.session = nil
-	c.activeSession = nil
+	c.clearCurrentSessionLocked()
 	log.Printf("session ended by client")
 }
 
@@ -697,8 +709,7 @@ func (c *Client) detachActiveConnection() *websocket.Conn {
 func (c *Client) detachActiveConnectionLocked() *websocket.Conn {
 	oldConn := c.conn
 	c.conn = nil
-	c.session = nil
-	c.activeSession = nil
+	c.clearCurrentSessionLocked()
 	c.connEpoch++
 	return oldConn
 }
@@ -712,8 +723,7 @@ func (c *Client) publishActiveConnection(conn *websocket.Conn) uint64 {
 func (c *Client) publishActiveConnectionLocked(conn *websocket.Conn) uint64 {
 	c.connEpoch++
 	c.conn = conn
-	c.session = nil
-	c.activeSession = nil
+	c.clearCurrentSessionLocked()
 	return c.connEpoch
 }
 
@@ -732,8 +742,8 @@ func (c *Client) installSession(session *Session) error {
 		return ErrRelayNotConnected
 	}
 
+	c.clearCurrentSessionLocked()
 	c.session = session
-	c.activeSession = nil
 	return nil
 }
 
@@ -769,8 +779,17 @@ func (c *Client) clearSession(session *Session) {
 	c.clearSessionLocked(session)
 }
 
+func (c *Client) clearCurrentSessionLocked() {
+	if c.session != nil {
+		c.session.direct.close()
+	}
+	c.session = nil
+	c.activeSession = nil
+}
+
 func (c *Client) clearSessionLocked(session *Session) {
 	if c.session == session {
+		session.direct.close()
 		c.session = nil
 	}
 	if c.activeSession == session {
@@ -862,6 +881,10 @@ func (c *Client) writeEncryptedForActiveSession(build func(session *Session) (En
 		return ErrStaleRelaySession
 	}
 
+	// Notification hints still go through the relay so it can deliver pushes.
+	if msg.Hint == nil && session.direct.send(msg) {
+		return nil
+	}
 	return writeJSONTo(conn, msg)
 }
 
@@ -882,7 +905,7 @@ func (c *Client) writeProtocolForEpoch(epoch uint64, v any) error {
 	return writeJSONTo(conn, v)
 }
 
-func (c *Client) writeForSession(session *Session, v any) error {
+func (c *Client) writeForSession(session *Session, msg EncryptedMessage, relayOnly bool) error {
 	if session == nil {
 		return ErrNoActiveSession
 	}
@@ -908,7 +931,10 @@ func (c *Client) writeForSession(session *Session, v any) error {
 		return ErrStaleRelaySession
 	}
 
-	return writeJSONTo(conn, v)
+	if !relayOnly && session.direct.send(msg) {
+		return nil
+	}
+	return writeJSONTo(conn, msg)
 }
 
 func (c *Client) closeConn(conn *websocket.Conn) error {

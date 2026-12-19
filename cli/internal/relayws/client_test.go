@@ -2291,7 +2291,7 @@ func TestWriteForSessionErrors(t *testing.T) {
 			session:       session,
 			activeSession: session,
 		}
-		err := client.writeForSession(session, msg)
+		err := client.writeForSession(session, msg, false)
 		require.ErrorIs(t, err, ErrRelayNotConnected)
 	})
 
@@ -2300,7 +2300,7 @@ func TestWriteForSessionErrors(t *testing.T) {
 			conn:      &websocket.Conn{},
 			connEpoch: 1,
 		}
-		err := client.writeForSession(session, msg)
+		err := client.writeForSession(session, msg, false)
 		require.ErrorIs(t, err, ErrNoActiveSession)
 	})
 
@@ -2312,7 +2312,7 @@ func TestWriteForSessionErrors(t *testing.T) {
 			session:       current,
 			activeSession: current,
 		}
-		err := client.writeForSession(session, msg)
+		err := client.writeForSession(session, msg, false)
 		require.ErrorIs(t, err, ErrStaleRelaySession)
 	})
 
@@ -2324,7 +2324,7 @@ func TestWriteForSessionErrors(t *testing.T) {
 			session:       current,
 			activeSession: current,
 		}
-		err := client.writeForSession(session, msg)
+		err := client.writeForSession(session, msg, false)
 		require.ErrorIs(t, err, ErrStaleRelaySession)
 	})
 }
