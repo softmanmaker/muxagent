@@ -128,7 +128,8 @@ func exerciseDirectPeer(t *testing.T, endSession bool) {
 	require.NoError(t, relaySocket.SetReadDeadline(time.Now().Add(5*time.Second)))
 	var notice map[string]string
 	require.NoError(t, relaySocket.ReadJSON(&notice))
-	require.Len(t, notice, 3)
+	require.Len(t, notice, 4)
+	require.Equal(t, "run.failed", notice["event"])
 	require.Equal(t, "notify", notice["type"])
 	plaintext, err := session.decrypt("notify", "", notice["nonce"], notice["ciphertext"])
 	require.NoError(t, err)

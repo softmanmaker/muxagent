@@ -8,12 +8,14 @@ class RunEventMapper {
     String machineId, {
     String? notificationId,
     String? notificationRef,
+    NotificationAnchor? notificationAnchor,
   }) {
     final app = dto.runFinished.app;
 
     return AgentEvent(
       notificationId: notificationId,
       notificationRef: notificationRef,
+      notificationAnchor: notificationAnchor,
       type: EventType.fromValue(dto.type),
       sessionId: dto.sessionId,
       seq: dto.seq,

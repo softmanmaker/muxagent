@@ -21,6 +21,8 @@ import '../data/services/local/crypto_service.dart';
 import '../data/services/pairing_deep_link_coordinator.dart';
 import '../data/services/push/push_notification_service.dart';
 import '../data/services/ws/relay_ws_client.dart';
+import '../data/services/ws/event_envelope_parser.dart';
+import '../data/services/ws/models/ws_models.dart';
 import '../data/services/ws/token_service.dart';
 import '../data/models/auth_request.dart';
 import '../usecases/transcribe_audio.dart';
@@ -106,6 +108,14 @@ class InitialBinding extends Bindings {
       isForeground: () =>
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
       acknowledge: Get.find<RelayWsClient>().acknowledgeNotification,
+      resolve: (machine, ref) => Get.find<RelayWsClient>().callRpcDecoded(
+        machineId: machine,
+        method: 'events.notification',
+        params: {'ref': ref},
+        decode: (json) => EventEnvelopeParser.parseCommitted(
+          WsEvent(type: 'event', payload: {...json, 'machineId': machine}),
+        ),
+      ),
       recover: (id) async {
         await Get.find<ReconnectRecoveryCoordinator>().recoverMachine(id);
       },

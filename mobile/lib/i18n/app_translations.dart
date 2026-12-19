@@ -17,6 +17,7 @@ class AppTranslations extends Translations {
 }
 
 const _enUS = <String, String>{
+  Tx.notificationUnavailable: 'Could not locate this message.',
   Tx.commonCancel: 'Cancel',
   Tx.commonSave: 'Save',
   Tx.commonConnect: 'Connect',
@@ -311,6 +312,7 @@ const _enUS = <String, String>{
 };
 
 const _zhCN = <String, String>{
+  Tx.notificationUnavailable: '暂时无法定位这条消息。',
   Tx.commonCancel: '取消',
   Tx.commonSave: '保存',
   Tx.commonConnect: '连接',
@@ -585,6 +587,7 @@ const _zhCN = <String, String>{
 };
 
 const _jaJP = <String, String>{
+  Tx.notificationUnavailable: 'このメッセージが見つかりません。',
   Tx.commonCancel: 'キャンセル',
   Tx.commonSave: '保存',
   Tx.commonConnect: '接続',
@@ -865,6 +868,7 @@ const _jaJP = <String, String>{
 };
 
 const _koKR = <String, String>{
+  Tx.notificationUnavailable: '이 메시지를 찾을 수 없습니다.',
   Tx.commonCancel: '취소',
   Tx.commonSave: '저장',
   Tx.commonConnect: '연결',
@@ -1143,6 +1147,7 @@ const _koKR = <String, String>{
 };
 
 const _esES = <String, String>{
+  Tx.notificationUnavailable: 'No se pudo encontrar este mensaje.',
   Tx.commonCancel: 'Cancelar',
   Tx.commonSave: 'Guardar',
   Tx.commonConnect: 'Conectar',
@@ -1446,6 +1451,7 @@ const _esES = <String, String>{
 };
 
 const _frFR = <String, String>{
+  Tx.notificationUnavailable: 'Impossible de retrouver ce message.',
   Tx.commonCancel: "Annuler",
   Tx.commonSave: "Enregistrer",
   Tx.commonConnect: "Connecter",
@@ -1757,6 +1763,7 @@ const _frFR = <String, String>{
 };
 
 const _deDE = <String, String>{
+  Tx.notificationUnavailable: 'Diese Nachricht wurde nicht gefunden.',
   Tx.commonCancel: 'Abbrechen',
   Tx.commonSave: 'Speichern',
   Tx.commonConnect: 'Verbinden',
@@ -2064,6 +2071,7 @@ const _deDE = <String, String>{
 };
 
 const _ptBR = <String, String>{
+  Tx.notificationUnavailable: 'Não foi possível localizar esta mensagem.',
   Tx.commonCancel: 'Cancelar',
   Tx.commonSave: 'Salvar',
   Tx.commonConnect: 'Conectar',

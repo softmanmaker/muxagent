@@ -1,6 +1,8 @@
 package agentchat
 
 import (
+	"context"
+	"encoding/json"
 	"runtime"
 	"strings"
 	"sync"
@@ -282,4 +284,34 @@ func TestEventBuffer_ReplaySinceReturnsAtomicSnapshot(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestNotificationPinsTurnAcrossReplayAndLookup(t *testing.T) {
+	b := NewEventBuffer(4)
+	s := &Service{eventBuf: b}
+	ref := strings.Repeat("a", 32) + "." + strings.Repeat("b", 72)
+	for _, text := range []string{"first", " reply"} {
+		b.Push(appwire.Event{SessionID: "a", Type: appwire.EventMessageDelta, MessagePart: &appwire.MessagePartEvent{App: appwire.MessagePartEventApp{MessageID: "reply", Delta: text}}})
+	}
+	b.Push(appwire.Event{SessionID: "b", Type: appwire.EventRunFailed})
+	finished := b.Push(appwire.Event{SessionID: "a", Type: appwire.EventRunFinished, NotificationID: "id", NotificationRef: ref})
+	require.NotNil(t, finished.NotificationAnchor)
+	require.Equal(t, "first reply", finished.NotificationAnchor.TextSuffix)
+	next := b.Push(appwire.Event{SessionID: "a", Type: appwire.EventRunFinished, NotificationID: "next"})
+	require.Nil(t, next.NotificationAnchor)
+	params, _ := json.Marshal(map[string]string{"ref": ref})
+	req := appwire.RPCRequest{Method: "events.notification", Params: params}
+	result, errText := s.HandleRPC(context.Background(), req)
+	require.Empty(t, errText)
+	data, err := json.Marshal(result)
+	require.NoError(t, err)
+	var roundtrip appwire.Event
+	require.NoError(t, json.Unmarshal(data, &roundtrip))
+	require.Equal(t, finished.NotificationAnchor, roundtrip.NotificationAnchor)
+	require.Equal(t, finished.Seq, roundtrip.Seq)
+	for i := 0; i < 4; i++ {
+		b.Push(makeEvent(appwire.EventRunFailed))
+	}
+	_, errText = s.HandleRPC(context.Background(), req)
+	require.NotEmpty(t, errText)
 }

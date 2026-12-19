@@ -831,10 +831,16 @@ func (s *wsServiceImpl) tryPushNotification(raw json.RawMessage, machineID uuid.
 func parseEncryptedNotification(raw []byte) (EventHint, bool) {
 	var frame struct {
 		Type       WSType `json:"type"`
+		Event      string `json:"event"`
 		Nonce      string `json:"nonce"`
 		Ciphertext string `json:"ciphertext"`
 	}
 	if len(raw) > 256 || json.Unmarshal(raw, &frame) != nil || frame.Type != WSTypeNotify {
+		return EventHint{}, false
+	}
+	switch frame.Event {
+	case "", "approval.requested", "run.failed", "run.finished": // older clients omit the category
+	default:
 		return EventHint{}, false
 	}
 	nonce, err := base64.StdEncoding.DecodeString(frame.Nonce)
@@ -845,7 +851,7 @@ func parseEncryptedNotification(raw []byte) (EventHint, bool) {
 	if err != nil || len(data) != 52 {
 		return EventHint{}, false
 	}
-	return EventHint{Nonce: frame.Nonce, EncryptedID: frame.Ciphertext}, true
+	return EventHint{Event: frame.Event, Nonce: frame.Nonce, EncryptedID: frame.Ciphertext}, true
 }
 
 func (s *wsServiceImpl) dispatchPush(masterID uuid.UUID, hint EventHint) {

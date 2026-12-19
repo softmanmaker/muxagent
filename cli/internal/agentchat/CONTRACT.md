@@ -16,7 +16,7 @@ the protocol, but they must not create a second source of truth.
   local optimistic echo only.
 - Relay/mobile consume the same appwire methods and event semantics. Local desktop
   transport must preserve the same replay/cursor meaning that relay/mobile get from
-  `events.head`, `events.resync`, and `events.resyncPage`.
+  `events.head`, `events.notification`, `events.resync`, and `events.resyncPage`.
 
 ## Source Of Truth
 
@@ -90,6 +90,13 @@ fields and decoders must reject malformed items:
 - `status` is limited to `ok`, `gap`, and `reset`.
 - Replay items encode an empty replay as `events: []`, never by omitting the
   field.
+
+`events.notification` accepts an opaque `ref` from a tapped notification and
+returns its original committed event if retained. The client may use this
+response for navigation only. It does not change the replay cursor or apply
+historical state. A completion may include a `notificationAnchor` with the
+message ID, tool call ID or trailing text for runtimes that regenerate IDs.
+These fields stay within the encrypted event and never enter push data.
 
 `events.head` returns the current `streamEpoch` and the latest positive event seq as
 `replayedThroughSeq`.

@@ -748,7 +748,7 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 	}))
 	readJSON(t, clientConn, &sessionAckMessage{})
 
-	// Control frames only trigger a generic push. The phone's next
+	// An older control frame still triggers a generic push. The phone's next
 	// WebSocket frame below must still be the legacy event, never the notice.
 	nonce := base64.StdEncoding.EncodeToString(make([]byte, 24))
 	encrypted := base64.StdEncoding.EncodeToString(make([]byte, 52))
@@ -784,6 +784,22 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 		assert.Equal(t, "run.finished", call.hint.Event)
 	case <-time.After(time.Second):
 		t.Fatal("expected push to be triggered for hinted event")
+	}
+}
+
+func TestTypedNotification(t *testing.T) {
+	for _, category := range []string{"approval.requested", "run.failed", "run.finished", "other"} {
+		raw, err := json.Marshal(map[string]string{"type": "notify", "event": category, "nonce": base64.StdEncoding.EncodeToString(make([]byte, 24)), "ciphertext": base64.StdEncoding.EncodeToString(make([]byte, 52))})
+		require.NoError(t, err)
+		hint, ok := parseEncryptedNotification(raw)
+		if category == "other" {
+			require.False(t, ok)
+			continue
+		}
+		require.True(t, ok)
+		require.Equal(t, category, hint.pushData()["event"])
+		title, _ := pushContentForEvent(hint.Event)
+		require.NotEqual(t, "Agent Update", title)
 	}
 }
 

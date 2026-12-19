@@ -13,6 +13,10 @@ import '../../data/services/ws/ws_types.dart';
 import '../../domain/enums.dart';
 import '../../domain/paired_machine.dart';
 import '../../routing/routes.dart';
+import '../../data/services/push/notification_inbox.dart';
+import '../../i18n/tx.dart';
+import '../../utils/app_toast.dart';
+import '../chat/chat_viewmodel.dart';
 
 class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   final PairedMachineRepository _machineRepo;
@@ -51,8 +55,82 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _subscribeToMachineStatus();
   }
 
+  int _tapGeneration = 0;
+
+  @override
+  void onReady() {
+    super.onReady();
+    _eventRepo.notifications?.attach(_openNotification, _unavailable);
+  }
+
+  void _unavailable() => AppToast.show(Tx.notificationUnavailable.tr);
+
+  Future<void> _openNotification(NotificationTarget target) async {
+    final generation = ++_tapGeneration;
+    bool current() => !isClosed && generation == _tapGeneration;
+    final machine = target.machineId;
+    final id = target.sessionId!;
+    try {
+      if (await _machineRepo.getMachine(machine) == null) {
+        if (current()) _unavailable();
+        return;
+      }
+      var session = _eventRepo.sessionById(id);
+      if (session == null || session.runtime.isEmpty) {
+        await _recovery.recoverMachine(machine);
+        session = _eventRepo.sessionById(id);
+      }
+      if (!current()) return;
+      if (session == null || session.machineId != machine) {
+        _unavailable();
+        return;
+      }
+
+      // ChatBinding registers a single controller. Reuse the current chat
+      // or let its route finish disposing before binding a different chat.
+      if (Get.isRegistered<ChatViewModel>()) {
+        final chat = Get.find<ChatViewModel>();
+        if (chat.sessionId == id && chat.machineId == machine) {
+          Get.until(
+            (route) => route.settings.name == Routes.chat || route.isFirst,
+          );
+          chat.focusNotification(target);
+          return;
+        }
+        if (!await chat.prepareForClose() || !current()) return;
+        Future<dynamic>? closed;
+        Get.until((route) {
+          if (route.settings.name == Routes.chat &&
+              route is TransitionRoute<dynamic>) {
+            closed = route.completed;
+          }
+          return route.settings.name == Routes.home || route.isFirst;
+        });
+        await closed;
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      if (!current()) return;
+      Get.toNamed(
+        Routes.chat,
+        arguments: {
+          ...chatRouteArguments(
+            sessionId: id,
+            machineId: machine,
+            runtime: session.runtime,
+            cwd: session.cwd,
+            title: session.title,
+          ),
+          'notificationTarget': target,
+        },
+      );
+    } catch (_) {
+      if (current()) _unavailable();
+    }
+  }
+
   @override
   void onClose() {
+    _eventRepo.notifications?.detach();
     WidgetsBinding.instance.removeObserver(this);
     _machineStatusSub?.cancel();
     if (_machinesListener != null) {

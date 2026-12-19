@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
@@ -53,6 +54,17 @@ type scopedLoadRuntime interface {
 
 func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (any, string) {
 	switch payload.Method {
+	case "events.notification":
+		var params struct {
+			Ref string `json:"ref"`
+		}
+		if json.Unmarshal(payload.Params, &params) != nil || len(params.Ref) != 105 || params.Ref[32] != '.' || s.eventBuf == nil {
+			return nil, "invalid notification reference"
+		}
+		if event, ok := s.eventBuf.notification(params.Ref); ok {
+			return event, ""
+		}
+		return nil, "notification unavailable"
 	case "runtime.list":
 		return s.RuntimeList(ctx)
 	case "session.create":

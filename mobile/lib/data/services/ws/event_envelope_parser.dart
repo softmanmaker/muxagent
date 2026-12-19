@@ -139,6 +139,14 @@ class EventEnvelopeParser {
       EventType.runFinished => RunEventMapper.mapRunFinishedEnvelope(
         RunFinishedEventEnvelopeDto.fromJson(payload),
         machineId,
+        notificationAnchor: switch (payload['notificationAnchor']) {
+          {'messageId': final String id} => NotificationAnchor(
+            messageId: id,
+            textSuffix: payload['notificationAnchor']['textSuffix'] as String?,
+            toolCallId: payload['notificationAnchor']['toolCallId'] as String?,
+          ),
+          _ => null,
+        },
         notificationId: payload['notificationId'] is String
             ? payload['notificationId'] as String
             : null,

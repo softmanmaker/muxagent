@@ -162,7 +162,19 @@ class SessionError {
   SessionError({required this.code, required this.message});
 }
 
+class NotificationAnchor {
+  final String messageId;
+  final String? textSuffix;
+  final String? toolCallId;
+  const NotificationAnchor({
+    required this.messageId,
+    this.textSuffix,
+    this.toolCallId,
+  });
+}
+
 class AgentEvent {
+  final NotificationAnchor? notificationAnchor;
   final String? notificationId;
   final String? notificationRef;
   final EventType? type;
@@ -185,6 +197,7 @@ class AgentEvent {
   AgentEvent({
     this.notificationId,
     this.notificationRef,
+    this.notificationAnchor,
     this.type,
     this.sessionId,
     this.seq = 0,

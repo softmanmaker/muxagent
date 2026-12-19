@@ -72,4 +72,97 @@ void main() {
     inbox.applied(event);
     expect(receipts, isEmpty);
   });
+
+  testWidgets('cold tap waits for home and matching committed event', (
+    tester,
+  ) async {
+    final opened = <NotificationTarget>[];
+    inbox.open(data);
+    expect(syncs, isEmpty);
+    inbox.attach(opened.add, failUnavailable);
+    expect(syncs, ['pc']);
+    inbox.applied(
+      AgentEvent(
+        machineId: 'other',
+        at: event.at,
+        notificationId: event.notificationId,
+        notificationRef: event.notificationRef,
+        sessionId: 'chat',
+        seq: 42,
+      ),
+    );
+    expect(opened, isEmpty);
+    inbox.applied(event);
+    inbox.applied(event);
+    await tester.pump();
+    expect(opened.single.sessionId, 'chat');
+  });
+
+  test(
+    'receiving a push alone does not navigate, tapping an applied event does',
+    () {
+      final opened = <NotificationTarget>[];
+      inbox.attach(opened.add, failUnavailable);
+      inbox.applied(event);
+      inbox.push(data);
+      expect(opened, isEmpty);
+      inbox.open(data);
+      expect(opened.single.id, event.notificationId);
+      expect(syncs, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'tap behind the cursor resolves without acknowledging or reapplying',
+    (tester) async {
+      final opened = <NotificationTarget>[];
+      final fresh = NotificationInbox(
+        isForeground: () => true,
+        recover: (_) async {},
+        acknowledge: (_, id) async {
+          receipts.add(id);
+        },
+        resolve: (machine, ref) async => event,
+      );
+      fresh.attach(opened.add, failUnavailable);
+      fresh.open(data);
+      await tester.pump();
+      expect(opened.single.seq, 42);
+      expect(receipts, isEmpty);
+      expect(fresh.lookup('pc', event.notificationRef!), isNull);
+    },
+  );
+
+  testWidgets(
+    'new tap supersedes old intent even if stale lookup finishes later',
+    (tester) async {
+      final opened = <NotificationTarget>[];
+      final fresh = NotificationInbox(
+        isForeground: () => true,
+        recover: (_) async {},
+        acknowledge: (_, id) async {},
+        resolve: (machine, ref) async => event,
+      );
+      fresh.attach(opened.add, failUnavailable);
+      fresh.open(data);
+      final next = 'c' * 72;
+      fresh.open({...data, 'encrypted_id': next});
+      await tester.pump();
+      expect(opened, isEmpty);
+      fresh.applied(
+        AgentEvent(
+          machineId: 'pc',
+          sessionId: 'next',
+          seq: 43,
+          notificationId: event.notificationId,
+          notificationRef: '$nonce.$next',
+          at: event.at,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 4));
+      expect(opened.single.sessionId, 'next');
+    },
+  );
 }
+
+void failUnavailable() => fail('unexpected timeout');

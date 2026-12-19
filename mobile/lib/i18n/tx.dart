@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 
 class Tx {
+  static const notificationUnavailable = 'notification.unavailable';
   static const commonCancel = 'common.cancel';
   static const commonSave = 'common.save';
   static const commonConnect = 'common.connect';

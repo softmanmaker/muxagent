@@ -61,6 +61,65 @@ func NewEventBufferWithByteBudget(size, byteBudget int) *EventBuffer {
 	}
 }
 
+// A completion is a status change with no bubble of its own. Pin it to
+// the last reply of this turn before any later messages enter the buffer.
+func (b *EventBuffer) completionAnchorLocked(session string) *appwire.NotificationAnchor {
+	var anchor *appwire.NotificationAnchor
+	const limit = 160
+	for i := 0; i < b.count; i++ {
+		e := b.events[(b.head-1-i+b.size)%b.size]
+		if e.SessionID != session {
+			continue
+		}
+		if e.Type == appwire.EventRunFinished || e.Type == appwire.EventRunFailed {
+			break
+		}
+		if e.Tool != nil && anchor == nil {
+			return &appwire.NotificationAnchor{MessageID: e.Tool.App.MessageID, ToolCallID: e.Tool.App.CallID}
+		}
+		if e.MessagePart == nil {
+			continue
+		}
+		part := e.MessagePart.App
+		if part.Role == appwire.MessageRoleUser || (anchor != nil && anchor.MessageID != part.MessageID) {
+			break
+		}
+		if anchor == nil {
+			anchor = &appwire.NotificationAnchor{MessageID: part.MessageID}
+		}
+		if part.PartType != "" && part.PartType != "text" {
+			continue
+		}
+		chunk := part.Delta
+		if part.FullText != "" {
+			chunk = part.FullText
+		}
+		suffix := []rune(chunk + anchor.TextSuffix)
+		if len(suffix) >= limit {
+			anchor.TextSuffix = string(suffix[len(suffix)-limit:])
+			break
+		}
+		anchor.TextSuffix = string(suffix)
+		if part.FullText != "" {
+			break
+		}
+	}
+	return anchor
+}
+
+// A notification tap may refer to an event behind the phone's replay cursor.
+func (b *EventBuffer) notification(ref string) (appwire.Event, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for i := 0; i < b.count; i++ {
+		e := b.events[(b.head-1-i+b.size)%b.size]
+		if e.NotificationRef == ref && e.NotificationID != "" {
+			return e, true
+		}
+	}
+	return appwire.Event{}, false
+}
+
 // Push assigns a sequence number to the event, stores it in the ring buffer,
 // and returns the event with the assigned Seq.
 func (b *EventBuffer) Push(event appwire.Event) appwire.Event {
@@ -69,6 +128,9 @@ func (b *EventBuffer) Push(event appwire.Event) appwire.Event {
 
 	b.seq++
 	event.Seq = b.seq
+	if event.Type == appwire.EventRunFinished && event.NotificationID != "" {
+		event.NotificationAnchor = b.completionAnchorLocked(event.SessionID)
+	}
 	eventSize := 1
 	if encoded, err := MarshalEvent(event); err == nil && len(encoded) > 0 {
 		eventSize = len(encoded)

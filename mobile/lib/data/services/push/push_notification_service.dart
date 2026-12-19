@@ -151,7 +151,7 @@ class PushNotificationService {
 
   Future<void> _handleNotificationOpen(RemoteMessage? message) async {
     if (message == null) return;
-    notifications?.push(message.data);
+    notifications?.open(message.data);
   }
 
   Future<void> _registerTokenWithAllRelays(

@@ -90,7 +90,11 @@ func pushContentForEvent(event string) (title, body string) {
 
 func (h EventHint) pushData() map[string]string {
 	if h.EncryptedID != "" {
-		return map[string]string{"machine_id": h.MachineID, "nonce": h.Nonce, "encrypted_id": h.EncryptedID}
+		data := map[string]string{"machine_id": h.MachineID, "nonce": h.Nonce, "encrypted_id": h.EncryptedID}
+		if h.Event != "" {
+			data["event"] = h.Event
+		}
+		return data
 	}
 	return map[string]string{"event": h.Event} // legacy senders
 }

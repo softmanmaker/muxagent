@@ -603,7 +603,7 @@ func (c *Client) deliverEvent(event appwire.Event, includeHints bool) error {
 			Ciphertext: ciphertext,
 		}
 		if includeHints && event.NotificationRef != "" {
-			c.enqueueNotification(session, event.NotificationID, event.NotificationRef)
+			c.enqueueNotification(session, event.NotificationID, event.NotificationRef, string(event.Type))
 		}
 		return msg, nil
 	})

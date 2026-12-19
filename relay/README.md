@@ -86,19 +86,22 @@ are lost, a fresh session is required. The app does not replay ambiguous RPCs.
 
 Approval requests, completions and failures receive a UUID before entering the
 event buffer. The encrypted event contains the UUID and its opaque encrypted
-reference. Replay preserves both. Only the reference (nonce and encrypted UUID)
-travels on the separate `notify` control frame. The machine socket supplies
-routing identity. The relay can infer timing but receives no event type or body
-from that frame. A Relay-only session still needs the encrypted business event
+reference. Replay preserves both. The separate `notify` frame carries
+the reference (nonce and encrypted UUID) and a plaintext category for Firebase.
+The relay can see timing, machine identity and category, but the session ID,
+message anchor and content stay inside the encrypted business event. A Relay-only session still needs the encrypted business event
 for delivery.
 
 A foreground phone acknowledges processed direct events over the DataChannel.
-After 1.5 seconds without that receipt the CLI attempts a generic push via the
+After 1.5 seconds without that receipt the CLI attempts a categorized push via the
 relay. Offline or overloaded queues drop notices without blocking direct traffic.
 The phone matches the opaque reference even across session key changes, waits
 two seconds for late content, then requests ordinary replay if still missing.
 Resume also reconciles missed events. Replay is bounded by the daemon buffer.
-Push requires a configured Firebase project on both ends.
+On tap, the app waits for the matching machine and reference. If replay has
+already advanced, the encrypted `events.notification` RPC can retrieve that
+event from the same buffer without changing the cursor. Push requires a
+configured Firebase project on both ends.
 
 | Setting under `rate_limit` | Default | Scope |
 | --- | ---: | --- |

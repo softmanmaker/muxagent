@@ -32,6 +32,8 @@ import '../../i18n/tx.dart';
 import '../../usecases/transcribe_audio.dart';
 import '../../utils/app_toast.dart';
 import 'chat_state.dart';
+import '../../data/services/push/notification_inbox.dart';
+import 'notification_focus.dart';
 import 'widgets/mention_text_controller.dart';
 
 enum ChatUiMode {
@@ -291,6 +293,28 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final pendingMimeTypes = <String>[].obs;
   final inputController = MentionTextEditingController();
   final scrollController = ScrollController();
+  final notificationFocus = Rxn<NotificationFocus>();
+  Timer? _focusTimeout;
+
+  void _clearFocus() {
+    _focusTimeout?.cancel();
+    notificationFocus.value?.dispose();
+    notificationFocus.value = null;
+  }
+
+  void focusNotification(NotificationTarget target) {
+    if (target.machineId != machineId || target.sessionId != sessionId) return;
+    _clearFocus();
+    notificationFocus.value = NotificationFocus(target, () {
+      _focusTimeout?.cancel();
+      _focusTimeout = Timer(const Duration(seconds: 3), _clearFocus);
+    });
+    _focusTimeout = Timer(const Duration(seconds: 30), () {
+      _clearFocus();
+      AppToast.show(Tx.notificationUnavailable.tr);
+    });
+  }
+
   final isVoiceRecording = false.obs;
   final isTranscribing = false.obs;
   final showModeDropdown = false.obs;
@@ -415,6 +439,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final args = Get.arguments as Map<String, dynamic>;
     machineId = args['machineId'] as String;
     sessionId = args['sessionId'] as String;
+    final target = args['notificationTarget'];
+    if (target is NotificationTarget) focusNotification(target);
     routeCwd = args['cwd'] as String? ?? '';
     sessionTitle.value = args['sessionTitle'] as String? ?? '';
     if (sessionTitle.value.isEmpty) {
@@ -1450,7 +1476,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   void _scrollToBottomInternal({required bool animated, required bool force}) {
-    if (!force && _userIsScrolling) {
+    if (!force && (notificationFocus.value != null || _userIsScrolling)) {
       _scheduleScrollStateSync();
       return;
     }
@@ -2006,6 +2032,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _transportStateWorker?.dispose();
     _searchDebounce?.cancel();
     _stopForegroundReconnectRetry();
+    _focusTimeout?.cancel();
+    notificationFocus.value?.dispose();
     scrollController.dispose();
     inputController.removeListener(_detectMention);
     inputController.dispose();

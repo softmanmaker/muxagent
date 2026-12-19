@@ -13,6 +13,7 @@ import '../../domain/plan_entry.dart';
 import '../../domain/tool_activity.dart';
 import '../../i18n/tx.dart';
 import 'chat_viewmodel.dart';
+import 'notification_focus.dart';
 import 'widgets/chat_input_bar.dart';
 import 'widgets/chat_message_bubble.dart';
 import 'widgets/file_picker_panel.dart';
@@ -95,6 +96,18 @@ class ChatScreen extends GetView<ChatViewModel> {
                     final pendingApprovals = controller.approvals.values
                         .toList();
 
+                    final focus = uiMode == ChatUiMode.rebuildingReadonly
+                        ? null
+                        : controller.notificationFocus.value;
+                    final approvalId = focus?.target.approvalId;
+                    final focusApproval =
+                        approvalId != null &&
+                        pendingApprovals.any((a) => a.id == approvalId);
+                    final messageId = focusApproval
+                        ? null
+                        : focus?.match(allMessages);
+                    int? targetRow;
+
                     // Track which approvals get rendered inline with their tool card
                     final renderedApprovalIds = <String>{};
 
@@ -156,17 +169,28 @@ class ChatScreen extends GetView<ChatViewModel> {
                         lastUserMessageId = msg.id;
                       }
 
+                      final wasLinked = renderedApprovalIds.contains(
+                        approvalId,
+                      );
+                      final bubble = _buildMessageItem(
+                        msg,
+                        pendingApprovals,
+                        renderedApprovalIds,
+                        approvalFocus: focusApproval ? focus : null,
+                        isStreaming: isLast && isRunning,
+                        foldEditDiffs:
+                            msg.role != MessageRole.user &&
+                            lastUserMessageId != null &&
+                            runsWithSummary.contains(lastUserMessageId),
+                      );
+                      if (msg.id == messageId ||
+                          (focusApproval &&
+                              !wasLinked &&
+                              renderedApprovalIds.contains(approvalId))) {
+                        targetRow = messageWidgets.length;
+                      }
                       messageWidgets.add(
-                        _buildMessageItem(
-                          msg,
-                          pendingApprovals,
-                          renderedApprovalIds,
-                          isStreaming: isLast && isRunning,
-                          foldEditDiffs:
-                              msg.role != MessageRole.user &&
-                              lastUserMessageId != null &&
-                              runsWithSummary.contains(lastUserMessageId),
-                        ),
+                        msg.id == messageId ? focus!.highlight(bubble) : bubble,
                       );
                     }
 
@@ -189,8 +213,60 @@ class ChatScreen extends GetView<ChatViewModel> {
                     final unlinkedApprovals = pendingApprovals
                         .where((a) => !renderedApprovalIds.contains(a.id))
                         .toList();
-                    final itemCount =
-                        messageWidgets.length + unlinkedApprovals.length;
+                    for (final approval in unlinkedApprovals) {
+                      final card = Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: approval.kind == 'switch_mode'
+                            ? PlanApprovalCard(
+                                approval: approval,
+                                enabled: controller.canReplyApprovals,
+                                onReply: (optionId) => controller.replyApproval(
+                                  approval.id,
+                                  optionId,
+                                ),
+                              )
+                            : PermissionCard(
+                                approval: approval,
+                                enabled: controller.canReplyApprovals,
+                                onReply: (optionId) => controller.replyApproval(
+                                  approval.id,
+                                  optionId,
+                                ),
+                              ),
+                      );
+                      if (approval.id == approvalId)
+                        targetRow = messageWidgets.length;
+                      messageWidgets.add(
+                        approval.id == approvalId
+                            ? focus!.highlight(card)
+                            : card,
+                      );
+                    }
+                    // Failed runs may not be part of the provider's saved
+                    // transcript. Show the retrieved event without persisting
+                    // a duplicate or changing the order of the transcript.
+                    final failure = focus?.target.failure;
+                    if (targetRow == null &&
+                        failure != null &&
+                        failure.isNotEmpty) {
+                      targetRow = messageWidgets.length;
+                      messageWidgets.add(
+                        focus!.highlight(
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Text(
+                              '${focus.target.at.toLocal()}  $failure',
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final itemCount = messageWidgets.length;
+                    if (targetRow != null)
+                      focus!.reveal(
+                        controller.scrollController,
+                        itemCount - 1 - targetRow,
+                      );
 
                     if (itemCount == 0) {
                       return const SizedBox.expand();
@@ -203,28 +279,8 @@ class ChatScreen extends GetView<ChatViewModel> {
                       itemCount: itemCount,
                       itemBuilder: (context, index) {
                         final forwardIndex = itemCount - 1 - index;
-                        if (forwardIndex < messageWidgets.length) {
-                          return messageWidgets[forwardIndex];
-                        }
-                        final approvalIndex =
-                            forwardIndex - messageWidgets.length;
-                        final approval = unlinkedApprovals[approvalIndex];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: approval.kind == 'switch_mode'
-                              ? PlanApprovalCard(
-                                  approval: approval,
-                                  enabled: controller.canReplyApprovals,
-                                  onReply: (optionId) => controller
-                                      .replyApproval(approval.id, optionId),
-                                )
-                              : PermissionCard(
-                                  approval: approval,
-                                  enabled: controller.canReplyApprovals,
-                                  onReply: (optionId) => controller
-                                      .replyApproval(approval.id, optionId),
-                                ),
-                        );
+                        final child = messageWidgets[forwardIndex];
+                        return focus?.track(index, child) ?? child;
                       },
                     );
                   }),
@@ -714,6 +770,7 @@ class ChatScreen extends GetView<ChatViewModel> {
     Message message,
     List<ApprovalRequest> pendingApprovals,
     Set<String> renderedApprovalIds, {
+    NotificationFocus? approvalFocus,
     bool isStreaming = false,
     bool foldEditDiffs = false,
   }) {
@@ -803,24 +860,27 @@ class ChatScreen extends GetView<ChatViewModel> {
             orElse: () => null,
           );
       if (linkedApproval != null) {
-        renderedApprovalIds.add(linkedApproval.id);
+        final first = renderedApprovalIds.add(linkedApproval.id);
+        final card = Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: linkedApproval.kind == 'switch_mode'
+              ? PlanApprovalCard(
+                  approval: linkedApproval,
+                  enabled: controller.canReplyApprovals,
+                  onReply: (optionId) =>
+                      controller.replyApproval(linkedApproval.id, optionId),
+                )
+              : PermissionCard(
+                  approval: linkedApproval,
+                  enabled: controller.canReplyApprovals,
+                  onReply: (optionId) =>
+                      controller.replyApproval(linkedApproval.id, optionId),
+                ),
+        );
         widgets.add(
-          Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: linkedApproval.kind == 'switch_mode'
-                ? PlanApprovalCard(
-                    approval: linkedApproval,
-                    enabled: controller.canReplyApprovals,
-                    onReply: (optionId) =>
-                        controller.replyApproval(linkedApproval.id, optionId),
-                  )
-                : PermissionCard(
-                    approval: linkedApproval,
-                    enabled: controller.canReplyApprovals,
-                    onReply: (optionId) =>
-                        controller.replyApproval(linkedApproval.id, optionId),
-                  ),
-          ),
+          first && approvalFocus?.target.approvalId == linkedApproval.id
+              ? approvalFocus!.highlight(card)
+              : card,
         );
       }
     }

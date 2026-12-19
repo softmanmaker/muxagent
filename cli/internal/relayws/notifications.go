@@ -26,6 +26,7 @@ func (c *Client) SealNotification(id string) string {
 
 type notificationFrame struct {
 	Type       string `json:"type"`
+	Event      string `json:"event"`
 	Nonce      string `json:"nonce"`
 	Ciphertext string `json:"ciphertext"`
 }
@@ -90,7 +91,7 @@ func (c *Client) startNotifications(conn *websocket.Conn) func() {
 	}
 }
 
-func (c *Client) enqueueNotification(session *Session, id, ref string) {
+func (c *Client) enqueueNotification(session *Session, id, ref, event string) {
 	nonce, data, ok := strings.Cut(ref, ".")
 	if !ok || id == "" {
 		return
@@ -102,7 +103,7 @@ func (c *Client) enqueueNotification(session *Session, id, ref string) {
 	if d == nil || !current {
 		return
 	}
-	frame := notificationFrame{Type: "notify", Nonce: nonce, Ciphertext: data}
+	frame := notificationFrame{Type: "notify", Event: event, Nonce: nonce, Ciphertext: data}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if _, exists := d.pending[id]; exists || d.pending == nil || len(d.pending) >= 64 {
