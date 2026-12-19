@@ -69,26 +69,52 @@ jobs:
           retention-days: 14
 
   compose:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Offline Compose (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     needs: go
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: muxagent-docker-amd64
+          name: muxagent-docker-${{ matrix.arch }}
           path: relay
-      - name: Check Docker installation, proxy and restart
+      - name: Bundle native PostgreSQL and Relay images
         working-directory: relay
         run: |
-          tar xzf muxagent-docker-amd64.tar.gz
-          cd deploy
+          tar xzf muxagent-docker-${{ matrix.arch }}.tar.gz
+          bash deploy/package-offline.sh
+          mkdir smoke
+          tar xzf muxagent-offline-${{ matrix.arch }}.tar.gz -C smoke
+      - name: Check offline installation, proxy and restart
+        working-directory: relay/smoke/deploy
+        run: |
+          test ! -e state
+          test ! -e Dockerfile
+          sha256sum -c images.sha256
           python3 init.py relay.example.org
           if python3 init.py relay.example.org; then exit 1; fi
-          docker compose up --build --wait --wait-timeout 120
+          # Remove the local bundle tags to verify save/load, not the build cache.
+          mapfile -t images < <(docker compose config --images)
+          test "${#images[@]}" = 2
+          for tag in "${images[@]}"; do
+            [[ "$tag" == muxagent-offline/* ]]
+            docker image rm "$tag"
+            if docker image inspect "$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          docker load -i images.tar
+          docker compose up --no-build --pull never --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:18080/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/auth/check)" = 403
           docker compose down
-          docker compose up --wait --wait-timeout 120
+          docker compose up --no-build --pull never --wait --wait-timeout 120
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=relay.example.org -addext subjectAltName=DNS:relay.example.org -keyout state/privkey.pem -out state/fullchain.pem
           docker run -d --name proxy --network host \
             -v "$PWD/state/nginx-site.conf:/etc/nginx/conf.d/default.conf:ro" \
@@ -98,13 +124,20 @@ jobs:
           echo '127.0.0.1 relay.example.org' | sudo tee -a /etc/hosts
           curl --retry 10 --retry-connrefused --cacert state/fullchain.pem https://relay.example.org/health
           SSL_CERT_FILE=state/fullchain.pem python3 verify.py relay.example.org
-      - if: failure()
-        working-directory: relay/deploy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muxagent-offline-${{ matrix.arch }}
+          path: relay/muxagent-offline-*.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - if: failure() && hashFiles('relay/smoke/deploy/state/db.env') != ''
+        working-directory: relay/smoke/deploy
         run: |
           docker compose logs --tail=40
           docker logs proxy || true
-      - if: always()
-        working-directory: relay/deploy
+      - if: always() && hashFiles('relay/smoke/deploy/state/db.env') != ''
+        working-directory: relay/smoke/deploy
         run: docker compose down -v
 
   android:

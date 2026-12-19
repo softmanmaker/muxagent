@@ -23,7 +23,9 @@ go run .
 ## Deployment
 
 For Ubuntu with host Nginx, see the [Docker Compose guide](deploy/README.md).
-The Linux deployment artifacts include the relay and key generator. PostgreSQL
+Use the `muxagent-offline-<arch>` artifact to import both images without
+registry access. The smaller `muxagent-docker-<arch>` artifact requires
+access to Docker Hub. Both include the key generator. PostgreSQL
 runs without network access and shares a Unix socket with the relay. The
 existing HTTPS/WSS endpoint handles fallback traffic on TCP 443.
 
