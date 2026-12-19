@@ -47,11 +47,6 @@ class ReconnectRecoveryCoordinator {
   final _running = <String, Completer<ReconnectRecoveryResult>>{};
   final _versions = <String, int>{};
   final _queues = <String, Future<void>>{};
-  bool _sessionReady(String id) =>
-      _wsRepo.hasSession(id) &&
-      (_wsRepo.isConnected ||
-          const {'LAN', 'WebRTC', 'TURN'}.contains(_wsRepo.transportFor(id)));
-
   int version(String id) => _versions[id] ?? 0;
 
   // A confirmed failure or an explicit reconnect must bypass all waiters.
@@ -174,7 +169,11 @@ class ReconnectRecoveryCoordinator {
     }
 
     try {
-      final alreadyActiveTransport = _sessionReady(machineId);
+      final alreadyActiveTransport =
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       debugPrint(
         '[ReconnectRecovery] machine=$machineId start '
         'transcriptMode=${transcriptMode.name} '
@@ -197,7 +196,11 @@ class ReconnectRecoveryCoordinator {
       }
 
       check();
-      final sessionReady = _sessionReady(machineId);
+      final sessionReady =
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       if (!sessionReady) {
         debugPrint(
           '[ReconnectRecovery] machine=$machineId transcript=failed '
@@ -271,7 +274,11 @@ class ReconnectRecoveryCoordinator {
       return result;
     } catch (e) {
       check();
-      final sessionReady = _sessionReady(machineId);
+      final sessionReady =
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       final transcript = transcriptMode == TranscriptRecoveryMode.metadataOnly
           ? TranscriptRecoveryState.skipped
           : sessionReady

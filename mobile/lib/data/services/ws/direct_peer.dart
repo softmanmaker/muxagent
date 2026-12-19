@@ -6,36 +6,6 @@ import 'direct_frames.dart';
 
 const directOfferMethod = 'transport.webrtc.offer';
 
-List<String> iceAttempts(bool turnEnabled) =>
-    ['lan', 'webrtc', if (turnEnabled) 'turn'];
-
-List<Map<String, String>> iceServersFor({
-  required String mode,
-  required String? turnHost,
-  Map<String, dynamic>? credentials,
-}) {
-  if (mode == 'lan') return [];
-  if (turnHost == null || turnHost.isEmpty) {
-    if (mode != 'webrtc') throw StateError('missing TURN host');
-    return [{'urls': 'stun:stun.l.google.com:19302'}];
-  }
-  final servers = [{'urls': 'stun:$turnHost:3478'}];
-  if (mode == 'turn') {
-    final username = credentials?['username'];
-    final password = credentials?['credential'];
-    if (username is! String || username.isEmpty ||
-        password is! String || password.isEmpty) {
-      throw StateError('missing TURN credentials');
-    }
-    servers.add({
-      'urls': 'turn:$turnHost:3478?transport=udp',
-      'username': username,
-      'credential': password,
-    });
-  }
-  return servers;
-}
-
 class DirectPeer {
   static const _channelLabel = 'muxagent-v1';
   static const _bufferLimit = 256 * 1024;
@@ -51,7 +21,6 @@ class DirectPeer {
 
   Future<void> connect({
     required bool lan,
-    required List<Map<String, String>> iceServers,
     required void Function(String path) onPath,
     required void Function() onLost,
     required void Function() onSuperseded,
@@ -60,7 +29,9 @@ class DirectPeer {
   }) async {
     _lost = onLost;
     final connection = await createPeerConnection({
-      'iceServers': iceServers,
+      'iceServers': [
+        if (!lan) {'urls': 'stun:stun.l.google.com:19302'},
+      ],
     });
     if (_closed) {
       await connection.dispose();
@@ -113,7 +84,6 @@ class DirectPeer {
         }
         if (!message.isBinary &&
             (message.text == 'muxagent-path:LAN' ||
-                message.text == 'muxagent-path:TURN' ||
                 message.text == 'muxagent-path:WebRTC')) {
           active = true;
           onPath(message.text.split(':').last);

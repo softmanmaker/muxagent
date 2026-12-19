@@ -22,6 +22,11 @@ go run .
 
 ## Deployment
 
+For Ubuntu with host Nginx, see the [Docker Compose guide](deploy/README.md).
+The Linux deployment artifacts include the relay and key generator. PostgreSQL
+runs without network access and shares a Unix socket with the relay. The
+existing HTTPS/WSS endpoint handles fallback traffic on TCP 443.
+
 The example is for local development. A loopback `relay.public_base_url` requires
 a loopback listener. Change an existing `:8080` listener to `127.0.0.1:8080`
 when running locally.

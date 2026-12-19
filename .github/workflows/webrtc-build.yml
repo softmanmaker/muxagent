@@ -73,33 +73,36 @@ jobs:
     timeout-minutes: 15
     needs: go
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: cli/go.mod
-          cache-dependency-path: cli/go.sum
       - uses: actions/download-artifact@v4
         with:
           name: muxagent-docker-amd64
           path: relay
-      - name: Start the packaged services and check the private database
+      - name: Check Docker installation, proxy and restart
         working-directory: relay
         run: |
           tar xzf muxagent-docker-amd64.tar.gz
           cd deploy
-          python3 init.py relay.example.org 1.2.3.4
+          python3 init.py relay.example.org
+          if python3 init.py relay.example.org; then exit 1; fi
           docker compose up --build --wait --wait-timeout 120
           curl -fsS http://127.0.0.1:18080/health
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/v1/turn)" = 403
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' -X POST http://127.0.0.1:18080/v1/turn)" = 401
-      - name: Allocate a real UDP relay candidate with short-lived credentials
-        working-directory: cli
-        run: MUXAGENT_TEST_TURN_JSON="$GITHUB_WORKSPACE/relay/deploy/state/turn.json" go test ./internal/relayws -run '^TestDockerTURNAllocation$' -count=1
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/v1/auth/check)" = 403
+          docker compose down
+          docker compose up --wait --wait-timeout 120
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=relay.example.org -addext subjectAltName=DNS:relay.example.org -keyout state/privkey.pem -out state/fullchain.pem
+          docker run -d --name proxy --network host \
+            -v "$PWD/state/nginx-site.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$PWD/nginx-locations.conf:/etc/nginx/snippets/muxagent-relay.conf:ro" \
+            -v "$PWD/state/fullchain.pem:/etc/letsencrypt/live/relay.example.org/fullchain.pem:ro" \
+            -v "$PWD/state/privkey.pem:/etc/letsencrypt/live/relay.example.org/privkey.pem:ro" nginx:alpine
+          echo '127.0.0.1 relay.example.org' | sudo tee -a /etc/hosts
+          curl --retry 10 --retry-connrefused --cacert state/fullchain.pem https://relay.example.org/health
+          SSL_CERT_FILE=state/fullchain.pem python3 verify.py relay.example.org
       - if: failure()
         working-directory: relay/deploy
-        run: docker compose logs --tail=40
+        run: |
+          docker compose logs --tail=40
+          docker logs proxy || true
       - if: always()
         working-directory: relay/deploy
         run: docker compose down -v

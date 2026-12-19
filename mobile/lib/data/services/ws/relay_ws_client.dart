@@ -637,7 +637,6 @@ class RelayWsClient {
           await _handleSessionAck(
             WsSessionAck.fromJson(msg),
             supportsDirect: msg['direct_version'] == 2,
-            supportsTurn: msg['turn'] == true,
           );
           return;
         case WsMessageType.sessionEnd:
@@ -716,7 +715,6 @@ class RelayWsClient {
   Future<void> _handleSessionAck(
     WsSessionAck msg, {
     required bool supportsDirect,
-    required bool supportsTurn,
   }) async {
     final machineId = msg.machineId;
     final machineEphemeralPub = msg.machineEphemeralPub;
@@ -783,14 +781,7 @@ class RelayWsClient {
     )) {
       return;
     }
-    final session = SessionCrypto(
-      machineId: machineId,
-      key: sessionKey,
-      // Use only the paired relay origin. Never take a TURN URL from a frame.
-      turnHost: supportsTurn
-          ? Uri.tryParse(_machines[machineId]?.relayHttpUrl ?? '')?.host
-          : null,
-    );
+    final session = SessionCrypto(machineId: machineId, key: sessionKey);
     _orderedEvents.remove(machineId)?.close();
     _orderedEvents[machineId] = OrderedTransportEvents(
       deliver: _events.add,
@@ -870,7 +861,7 @@ class RelayWsClient {
 
   Future<void> _connectDirect(SessionCrypto session) async {
     final id = session.machineId;
-    for (final mode in iceAttempts(session.turnHost != null)) {
+    for (final mode in ['lan', 'webrtc']) {
       if (!identical(_sessions.getSession(id), session) || !_ws.isConnected)
         return;
       final peer = DirectPeer();
@@ -879,25 +870,8 @@ class RelayWsClient {
           identical(_directPeers[id], peer) &&
           identical(_sessions.getSession(id), session);
       try {
-        Map<String, dynamic>? credentials;
-        if (mode == 'turn') {
-          // WSS is usable while the optional UDP fallback is negotiated.
-          _sessions.completeSession(id);
-          credentials = await callRpcDecoded<Map<String, dynamic>>(
-            machineId: id,
-            method: directOfferMethod,
-            params: {'mode': 'turn-config'},
-            decode: (json) => json,
-          );
-          if (!current() || !_ws.isConnected) return;
-        }
         await peer.connect(
           lan: mode == 'lan',
-          iceServers: iceServersFor(
-            mode: mode,
-            turnHost: session.turnHost,
-            credentials: credentials,
-          ),
           exchangeOffer: (offer) async {
             if (!current()) throw StateError('session ended');
             return callRpcDecoded(

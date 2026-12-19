@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
 
 	"github.com/LaLanMo/muxagent/relay/internal/api"
 	"github.com/LaLanMo/muxagent/relay/internal/config"
@@ -59,15 +58,6 @@ func SetupRouter(
 
 	v1 := router.Group("/v1")
 	v1.Use(middleware.LimitRequestBody(cfg.HTTP.MaxJSONBodyBytes))
-
-	token := os.Getenv("MUXAGENT_TURN_TOKEN")
-	secret := os.Getenv("MUXAGENT_TURN_SECRET")
-	if token != "" || secret != "" {
-		if !cfg.PublicIngress() || len(token) < 32 || len(secret) < 32 || token == secret {
-			return nil, fmt.Errorf("TURN requires public HTTPS and two distinct secrets of at least 32 bytes")
-		}
-		v1.POST("/turn", authCreateRL.Middleware(), api.TURNHandler(token, secret))
-	}
 
 	// Auth routes
 	auth := v1.Group("/auth")

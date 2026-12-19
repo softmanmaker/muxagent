@@ -62,7 +62,6 @@ type SessionInitMessage struct {
 type SessionAckMessage struct {
 	DirectVersion       int         `json:"direct_version,omitempty"`
 	ClientEphemeralPub  string      `json:"client_ephemeral_pub,omitempty"`
-	TURN                bool        `json:"turn,omitempty"`
 	WebRTC              bool        `json:"webrtc,omitempty"`
 	Type                MessageType `json:"type"`
 	MachineID           string      `json:"machine_id"`

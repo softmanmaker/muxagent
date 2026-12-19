@@ -1,8 +1,15 @@
 name: muxagent
+
+x-logging: &logging
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *logging
     network_mode: none
     command: ["postgres", "-c", "listen_addresses="]
     env_file: ./state/db.env
@@ -21,6 +28,7 @@ services:
   relay:
     build: .
     restart: unless-stopped
+    logging: *logging
     # On Linux, this preserves the connecting nginx peer as 127.0.0.1.
     network_mode: host
     user: "65534:65534"
@@ -41,23 +49,6 @@ services:
       interval: 10s
       timeout: 4s
       retries: 10
-
-  turn:
-    image: coturn/coturn:4.19.2-r0
-    restart: unless-stopped
-    user: "65534:65534"
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    command: ["-c", "/etc/coturn/turnserver.conf"]
-    volumes:
-      - ./state/turnserver.conf:/etc/coturn/turnserver.conf:ro
-    ports:
-      - "3478:3478/udp"
-      - "49160-49200:49160-49200/udp"
-    logging:
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 volumes:
   pgdata:
