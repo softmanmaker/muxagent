@@ -1,0 +1,64 @@
+name: muxagent
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses="]
+    env_file: ./state/db.env
+    environment:
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - pgsocket:/var/run/postgresql
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-relay.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=$$RELAY_DB_PASSWORD psql -U muxrelay -d muxrelay -Atqc 'SELECT 1' | grep -qx 1"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  relay:
+    build: .
+    restart: unless-stopped
+    # On Linux, this preserves the connecting nginx peer as 127.0.0.1.
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: ./state/relay.env
+    environment:
+      GIN_MODE: release
+    volumes:
+      - pgsocket:/var/run/postgresql:ro
+      - ./state/relay.json:/mnt/secrets/prod:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:18080/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  turn:
+    image: coturn/coturn:4.19.2-r0
+    restart: unless-stopped
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./state/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    ports:
+      - "3478:3478/udp"
+      - "49160-49200:49160-49200/udp"
+    logging:
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pgdata:
+  pgsocket:

@@ -40,6 +40,7 @@ type RuntimeClient = agentchat.Runtime
 type Client struct {
 	rpcBudget rpcBudget
 	relayURL  string
+	turn      *turnAccess
 	machineID string
 	hostname  string
 
@@ -125,6 +126,7 @@ func NewMachineTransportClient(
 	}
 	c := &Client{
 		relayURL:        relayURL,
+		turn:            loadTURNAccess(relayURL),
 		machineID:       creds.MachineID,
 		hostname:        hostname,
 		creds:           creds,
@@ -406,6 +408,7 @@ func (c *Client) handleSessionInit(connEpoch uint64, msg SessionInitMessage) err
 		ClientEphemeralPub:  msg.ClientEphemeralPub,
 		Signature:           ackSig,
 		WebRTC:              true,
+		TURN:                c.turn != nil,
 		DirectVersion:       2,
 	}); err != nil {
 		return err

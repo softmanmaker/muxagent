@@ -16,10 +16,15 @@ class EncryptedPayload {
 
 class SessionCrypto {
   final String machineId;
+  final String? turnHost;
   final SecretKey _key;
   final Xchacha20 _aead = Xchacha20.poly1305Aead();
 
-  SessionCrypto({required this.machineId, required SecretKey key}) : _key = key;
+  SessionCrypto({
+    required this.machineId,
+    required SecretKey key,
+    this.turnHost,
+  }) : _key = key;
 
   static Future<SecretKey> deriveSessionKey(
     Uint8List sharedSecret,

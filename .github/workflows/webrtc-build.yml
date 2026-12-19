@@ -45,6 +45,20 @@ jobs:
         if: matrix.os == 'linux'
         working-directory: relay
         run: go build -mod=readonly -trimpath -ldflags="-s -w" -o ../out/muxagent-relay .
+      - name: Package Docker Compose deployment
+        if: matrix.os == 'linux'
+        working-directory: relay
+        run: |
+          go build -mod=readonly -trimpath -ldflags="-s -w" -o deploy/keygen ./scripts/generate_signing_pk
+          cp ../out/muxagent-relay LICENSE deploy/
+          tar -czf "../muxagent-docker-$GOARCH.tar.gz" deploy
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'linux'
+        with:
+          name: muxagent-docker-${{ matrix.arch }}
+          path: muxagent-docker-*.tar.gz
+          retention-days: 14
+          if-no-files-found: error
       - name: Package binaries with executable permissions
         run: tar -czf "muxagent-$GOOS-$GOARCH.tar.gz" -C out .
       - uses: actions/upload-artifact@v4
@@ -53,6 +67,42 @@ jobs:
           path: muxagent-*.tar.gz
           if-no-files-found: error
           retention-days: 14
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: go
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: muxagent-docker-amd64
+          path: relay
+      - name: Start the packaged services and check the private database
+        working-directory: relay
+        run: |
+          tar xzf muxagent-docker-amd64.tar.gz
+          cd deploy
+          python3 init.py relay.example.org 1.2.3.4
+          docker compose up --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:18080/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/v1/turn)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' -X POST http://127.0.0.1:18080/v1/turn)" = 401
+      - name: Allocate a real UDP relay candidate with short-lived credentials
+        working-directory: cli
+        run: MUXAGENT_TEST_TURN_JSON="$GITHUB_WORKSPACE/relay/deploy/state/turn.json" go test ./internal/relayws -run '^TestDockerTURNAllocation$' -count=1
+      - if: failure()
+        working-directory: relay/deploy
+        run: docker compose logs --tail=40
+      - if: always()
+        working-directory: relay/deploy
+        run: docker compose down -v
 
   android:
     runs-on: ubuntu-latest

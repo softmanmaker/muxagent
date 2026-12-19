@@ -79,7 +79,11 @@ func (p *directPeer) path() string {
 // Only a selected on-link host pair is shown as LAN. A successful STUN
 // negotiation alone says nothing about the path actually carrying data.
 func selectedPath(pair *webrtc.ICECandidatePair, interfaces []net.Addr) string {
-	if pair == nil || pair.Local.Typ != webrtc.ICECandidateTypeHost || pair.Remote.Typ != webrtc.ICECandidateTypeHost {
+	if pair != nil && pair.Local != nil && pair.Remote != nil &&
+		(pair.Local.Typ == webrtc.ICECandidateTypeRelay || pair.Remote.Typ == webrtc.ICECandidateTypeRelay) {
+		return "TURN"
+	}
+	if pair == nil || pair.Local == nil || pair.Remote == nil || pair.Local.Typ != webrtc.ICECandidateTypeHost || pair.Remote.Typ != webrtc.ICECandidateTypeHost {
 		return "WebRTC"
 	}
 	local, remote := net.ParseIP(pair.Local.Address), net.ParseIP(pair.Remote.Address)
@@ -275,7 +279,24 @@ func (c *Client) answerDirectOffer(session *Session, params json.RawMessage) (an
 	switch offer.Mode {
 	case "lan":
 	case "webrtc":
-		config.ICEServers = []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}}
+		config.ICEServers = []webrtc.ICEServer{c.turn.stun()}
+	case "turn-config", "turn":
+		if c.turn == nil {
+			return nil, "TURN unavailable"
+		}
+		credentials, err := c.turn.issue(session.ctx)
+		if err != nil {
+			return nil, "TURN unavailable"
+		}
+		if offer.Mode == "turn-config" {
+			// Only the paired phone receives temporary credentials, via encrypted RPC.
+			return credentials, ""
+		}
+		config.ICEServers = []webrtc.ICEServer{c.turn.stun(), {
+			URLs:       []string{"turn:" + c.turn.address + "?transport=udp"},
+			Username:   credentials.Username,
+			Credential: credentials.Credential,
+		}}
 	default:
 		return nil, "unsupported direct protocol"
 	}
