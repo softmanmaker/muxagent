@@ -10,6 +10,7 @@ typedef WsDoneHandler = void Function();
 class BaseWsClient {
   static const _keepAliveInterval = Duration(seconds: 20);
 
+  int _epoch = 0;
   WebSocket? _socket;
   StreamSubscription? _subscription;
 
@@ -24,20 +25,40 @@ class BaseWsClient {
     if (_socket != null) {
       return;
     }
-    final socket = await WebSocket.connect(url);
+    final epoch = ++_epoch;
+    final dial = WebSocket.connect(url);
+    final socket = await dial.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        unawaited(
+          dial
+              .then<void>((lateSocket) {
+                unawaited(lateSocket.close());
+              })
+              .catchError((Object _) {}),
+        );
+        throw TimeoutException('relay dial timeout');
+      },
+    );
+    if (epoch != _epoch) {
+      unawaited(socket.close());
+      throw StateError('connection superseded');
+    }
     socket.pingInterval = _keepAliveInterval;
     _socket = socket;
     _subscription = socket.listen(
       (data) {
-        if (data is String) {
+        if (epoch == _epoch && data is String) {
           onMessage(data);
         }
       },
       onError: (error) {
+        if (epoch != _epoch) return;
         _clearConnection();
         onError?.call(error);
       },
       onDone: () {
+        if (epoch != _epoch) return;
         _clearConnection();
         onDone?.call();
       },
@@ -55,12 +76,16 @@ class BaseWsClient {
   }
 
   Future<void> close() async {
-    await _subscription?.cancel();
-    await _socket?.close();
+    final subscription = _subscription;
+    final socket = _socket;
     _clearConnection();
+    // Detach synchronously. An old TCP close handshake must never gate a dial.
+    unawaited(subscription?.cancel().catchError((Object _) {}));
+    unawaited(socket?.close().then<void>((_) {}).catchError((Object _) {}));
   }
 
   void _clearConnection() {
+    _epoch++;
     _subscription = null;
     _socket = null;
   }

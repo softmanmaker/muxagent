@@ -1,5 +1,29 @@
 import Flutter
 import UIKit
+import Network
+
+private final class NetworkEvents: NSObject, FlutterStreamHandler {
+  private var monitor: NWPathMonitor?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    monitor?.cancel()
+    let pathMonitor = NWPathMonitor()
+    monitor = pathMonitor
+    pathMonitor.pathUpdateHandler = { [weak self, weak pathMonitor] path in
+      guard let current = pathMonitor, self?.monitor === current else { return }
+      let active = path.availableInterfaces.filter { path.usesInterfaceType($0.type) }
+      events(path.status == .satisfied ? active.map { $0.name }.sorted().joined(separator: ",") : "offline")
+    }
+    pathMonitor.start(queue: .main)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    monitor?.cancel()
+    monitor = nil
+    return nil
+  }
+}
 
 @main
 @objc class AppDelegate: FlutterAppDelegate {
@@ -13,6 +37,10 @@ import UIKit
       storePendingPairingLink(url)
     }
     GeneratedPluginRegistrant.register(with: self)
+    if let messenger = registrar(forPlugin: "MuxAgentNetworkEvents")?.messenger() {
+      FlutterEventChannel(name: "muxagent/network", binaryMessenger: messenger)
+        .setStreamHandler(NetworkEvents())
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 

@@ -330,9 +330,11 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final usageVersion = 0.obs;
   final isRecoveringAfterReconnect = false.obs;
   String get cwd => effectiveCwd.value;
-  String? get transportPath => _wsRepo.transportFor(machineId);
-  Rx<ConnState> get transportState => _wsRepo.connectionState;
-  ConnState get currentTransportState => _wsRepo.connectionState.value;
+  String? get transportPath => _wsRepo.syncing(machineId)
+      ? Tx.statusSyncing.tr
+      : _wsRepo.transportFor(machineId);
+  Rx<ConnState> get transportState => _wsRepo.stateFor(machineId);
+  ConnState get currentTransportState => transportState.value;
   bool get canPrompt =>
       shouldEnableComposer(
         uiMode: uiMode.value,
@@ -405,7 +407,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final isCancelingRun = false.obs;
   final pendingModelValue = ''.obs;
   bool _hasSeenDisconnect = false;
-  bool _foregroundRecoveryInFlight = false;
   int _recoveryEpoch = 0;
   bool _subscriptionsAttached = false;
   Timer? _cacheWriteDebounce;
@@ -430,7 +431,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   StreamSubscription<void>? _sessionMetaSub;
   StreamSubscription<ReconnectRecoveryResult>? _recoverySub;
   Worker? _transportStateWorker;
-  Timer? _foregroundReconnectTimer;
 
   @override
   void onInit() {
@@ -536,12 +536,11 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   void _subscribeTransportState() {
-    _transportStateWorker = ever<ConnState>(_wsRepo.connectionState, (state) {
+    _transportStateWorker = ever<ConnState>(transportState, (state) {
       unawaited(_handleTransportStateChange(state));
     });
     if (currentTransportState == ConnState.disconnected) {
       _hasSeenDisconnect = true;
-      _startForegroundReconnectRetry();
     } else if (currentTransportState == ConnState.reconnecting) {
       _hasSeenDisconnect = true;
     }
@@ -552,14 +551,12 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _lastTransportState = state;
     if (state == ConnState.disconnected) {
       _hasSeenDisconnect = true;
-      _startForegroundReconnectRetry();
       return;
     }
     if (state == ConnState.reconnecting) {
       _hasSeenDisconnect = true;
       return;
     }
-    _stopForegroundReconnectRetry();
     if (previous != ConnState.connected) {
       _syncSessionSnapshotFromRepository();
       await _maybeRunQueuedReconnectFallback();
@@ -735,37 +732,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     approvals.value = Map.from(chatState.approvals);
   }
 
-  void _startForegroundReconnectRetry() {
-    if (_foregroundReconnectTimer != null) return;
-
-    unawaited(_attemptForegroundRecovery());
-    _foregroundReconnectTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (isClosed || currentTransportState == ConnState.connected) {
-        _stopForegroundReconnectRetry();
-        return;
-      }
-      unawaited(_attemptForegroundRecovery());
-    });
-  }
-
-  void _stopForegroundReconnectRetry() {
-    _foregroundReconnectTimer?.cancel();
-    _foregroundReconnectTimer = null;
-  }
-
-  Future<void> _attemptForegroundRecovery() async {
-    if (isClosed || !_hasSeenDisconnect || _foregroundRecoveryInFlight) return;
-    _foregroundRecoveryInFlight = true;
-    try {
-      await _recovery.recoverMachine(
-        machineId,
-        transcriptMode: TranscriptRecoveryMode.replayIfPossible,
-      );
-    } finally {
-      _foregroundRecoveryInFlight = false;
-    }
-  }
-
+  // MainShell owns retries for every paired machine, including off-screen chats.
   // A complete machine recovery only needs repo-derived UI refresh. Any
   // fallback-needed transcript recovery escalates to active-session replay via
   // session.load so the open transcript is rebuilt from daemon history.
@@ -785,6 +752,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _syncSessionSnapshotFromRepository(
       applyPendingTruth: result.knownSessionsOk || result.statusesOk,
     );
+    if (result.transcript == TranscriptRecoveryState.fallbackNeeded)
+      _hasSeenDisconnect = true;
     if (!_hasSeenDisconnect) return;
 
     if (result.transcript == TranscriptRecoveryState.skipped) {
@@ -2031,7 +2000,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _recoverySub?.cancel();
     _transportStateWorker?.dispose();
     _searchDebounce?.cancel();
-    _stopForegroundReconnectRetry();
     _focusTimeout?.cancel();
     notificationFocus.value?.dispose();
     scrollController.dispose();

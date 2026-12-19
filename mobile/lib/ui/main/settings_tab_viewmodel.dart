@@ -13,6 +13,7 @@ import '../../data/repositories/reconnect_recovery_coordinator.dart';
 import '../../data/repositories/ws_session_repository.dart';
 import '../../data/services/local/crypto_service.dart';
 import '../../domain/paired_machine.dart';
+import '../../domain/enums.dart';
 import '../../domain/ui_effect.dart';
 import '../../i18n/tx.dart';
 import '../../routing/routes.dart';
@@ -44,7 +45,10 @@ class SettingsTabViewModel extends GetxController {
   final connectingMachines = <String>{}.obs;
   final uiEffect = Rxn<UiEffect>();
 
-  String? transportFor(String id) => _wsRepo.transportFor(id);
+  String? transportFor(String id) =>
+      _wsRepo.syncing(id) ? Tx.statusSyncing.tr : _wsRepo.transportFor(id);
+  bool reconnecting(String id) =>
+      _wsRepo.stateFor(id).value == ConnState.reconnecting;
   RxBool get relayConnected => _wsRepo.relayConnected;
   ValueListenable<List<PairedMachine>> get machinesListenable =>
       _machineRepo.machinesListenable;
@@ -106,8 +110,6 @@ class SettingsTabViewModel extends GetxController {
   }
 
   Future<void> connectMachine(PairedMachine machine) async {
-    if (isMachineConnected(machine.machineId)) return;
-    if (connectingMachines.contains(machine.machineId)) return;
     connectingMachines.add(machine.machineId);
     try {
       final result = await _connectMachine(machine);

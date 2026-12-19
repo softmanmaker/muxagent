@@ -188,3 +188,31 @@ func TestSelectedPathRequiresOnLinkHostPair(t *testing.T) {
 	pair.Remote.Typ = webrtc.ICECandidateTypeSrflx
 	require.Equal(t, "WebRTC", selectedPath(pair, networks))
 }
+
+func TestReplacementCancelsPendingSessionWithoutWaitingForWriter(t *testing.T) {
+	socket, _, cleanup := newWSPair(t)
+	defer cleanup()
+	old := newSession("pc", [32]byte{}, 1)
+	client := &Client{machineID: "pc", conn: socket, connEpoch: 1, session: old, activeSession: old}
+	old.syncing.Store(true)
+	require.Equal(t, "syncing", client.PhoneState())
+	next := newSession("pc", [32]byte{}, 1)
+	done := make(chan error, 1)
+	client.writeMu.Lock()
+	go func() { done <- client.installSession(next) }()
+	select {
+	case <-old.ctx.Done():
+	case <-time.After(time.Second):
+		client.writeMu.Unlock()
+		t.Fatal("blocked on prior session")
+	}
+	client.writeMu.Unlock()
+	require.NoError(t, <-done)
+	require.Equal(t, "connecting", client.PhoneState())
+	require.NoError(t, client.activateSession(next))
+	client.clearSession(old)
+	require.Equal(t, "connected", client.PhoneState())
+	require.Equal(t, "Relay", client.Transport())
+	client.clearSession(next)
+	require.Equal(t, "offline", client.PhoneState())
+}

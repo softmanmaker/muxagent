@@ -103,6 +103,7 @@ type sessionInitMessage struct {
 	MachineToken       string `json:"machine_token"`
 	ClientEphemeralPub string `json:"client_ephemeral_pub"`
 	Signature          string `json:"signature"`
+	Replaces           string `json:"replaces,omitempty"`
 	Force              bool   `json:"force,omitempty"`
 }
 
@@ -115,9 +116,10 @@ type sessionAckMessage struct {
 }
 
 type sessionEndMessage struct {
-	Reason    string `json:"reason,omitempty"`
-	Type      WSType `json:"type"`
-	MachineID string `json:"machine_id"`
+	ClientEphemeralPub string `json:"client_ephemeral_pub,omitempty"`
+	Reason             string `json:"reason,omitempty"`
+	Type               WSType `json:"type"`
+	MachineID          string `json:"machine_id"`
 }
 
 type eventHint struct {
@@ -508,7 +510,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 					sessionAttrs = append(sessionAttrs, slog.String("machine_id", machineID.String()))
 				}
 				s.logSessionRejected(ctx, err.Error(), sessionAttrs...)
-				if sendWSError(lc, err.Error()) != nil {
+				if lc.WriteJSON(map[string]any{"type": WSTypeError, "error": err.Error(), "machine_id": msg.MachineID, "client_ephemeral_pub": msg.ClientEphemeralPub, "busy": err == ErrMachineBusy}) != nil {
 					return
 				}
 			}
@@ -661,17 +663,24 @@ func (s *wsServiceImpl) handleSessionInit(ctx context.Context, clientID uuid.UUI
 		return ErrUnauthorizedSession
 	}
 	previous, existed := s.sessions.GetSessionClient(machineID)
+	previousKey := s.sessions.ClientEphemeral(machineID)
+	// Automatic reconnect may preempt its own half-open session, but must
+	// not steal the machine back from a more recent explicit takeover.
+	if existed && msg.Replaces != "" && msg.Replaces != previousKey {
+		return ErrMachineBusy
+	}
 	if err := s.sessions.BeginSession(machineID, clientID, msg.ClientEphemeralPub, msg.Force); err != nil {
 		return err
 	}
 	if existed {
-		end := sessionEndMessage{Type: WSTypeSessionEnd, MachineID: machineID.String()}
+		end := sessionEndMessage{Type: WSTypeSessionEnd, MachineID: machineID.String(), Reason: "superseded", ClientEphemeralPub: previousKey}
 		if err := machineConn.conn.WriteJSON(end); err != nil {
 			s.sessions.EndSession(machineID)
 			return ErrMachineNotConnected
 		}
 		if old, ok := s.hub.GetClient(previous); ok && previous != clientID {
-			_ = old.conn.WriteJSON(end)
+			// Never wait on the old phone's socket during takeover.
+			go func() { _ = old.conn.WriteJSON(end) }()
 		}
 	}
 	if err := machineConn.conn.WriteMessage(websocket.TextMessage, raw); err != nil {

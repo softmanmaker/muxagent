@@ -785,6 +785,25 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("expected push to be triggered for hinted event")
 	}
+	// Take over without waiting for the old socket to time out.
+	nextPhone := dialWS(t, wsURL)
+	require.NoError(t, nextPhone.WriteJSON(registerMessage{Type: WSTypeRegister, Role: WSRoleClient, ConnectToken: "connect"}))
+	readJSON(t, nextPhone, &registeredMessage{})
+	initReceived.Force = true
+	initReceived.ClientEphemeralPub = "new-client-key"
+	initReceived.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(masterSignPriv, []byte(crypto.BuildSessionInitMessage(machineID.String(), initReceived.ClientEphemeralPub))))
+	require.NoError(t, nextPhone.WriteJSON(initReceived))
+	var end sessionEndMessage
+	readJSON(t, machineConn, &end)
+	require.Equal(t, "superseded", end.Reason)
+	readJSON(t, machineConn, &initReceived)
+	readJSON(t, clientConn, &end)
+	require.Equal(t, clientEphemeral, end.ClientEphemeralPub)
+	initReceived.Replaces = clientEphemeral
+	require.NoError(t, clientConn.WriteJSON(initReceived))
+	var rejection errorMessage
+	readJSON(t, clientConn, &rejection)
+	require.Equal(t, ErrMachineBusy.Error(), rejection.Error)
 }
 
 func TestTypedNotification(t *testing.T) {

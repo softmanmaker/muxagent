@@ -229,6 +229,41 @@ void main() {
       },
     );
 
+    test(
+      'a live event after a gap cannot skip missing events during recovery',
+      () async {
+        WsEvent delta(int i) => _messageDeltaWsEvent(
+          machineId: 'machine-1',
+          sessionId: sessionId,
+          seq: i,
+          partId: 'p$i',
+          messageId: 'm$i',
+          text: '$i',
+        );
+        final seen = <int>[];
+        final events = repo.events.listen((e) => seen.add(e.seq));
+        await repo.resync('machine-1');
+        wsRepo.emitEvent(delta(1));
+        final gap = repo.gaps.first;
+        wsRepo.emitEvent(delta(4));
+        expect(await gap, 'machine-1');
+        expect(repo.lastSeqFor('machine-1'), 1);
+        wsRepo.nextReplayPages = [
+          ReplayPage(streamEpoch: 77, events: [delta(2), delta(3)]),
+        ];
+        wsRepo.nextReplaySummary = const ReplaySummary(
+          status: ReplayResyncStatus.ok,
+          streamEpoch: 77,
+          replayedThroughSeq: 3,
+        );
+        await repo.resync('machine-1');
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.lastSeqFor('machine-1'), 4);
+        expect(seen, [1, 2, 3, 4]);
+        await events.cancel();
+      },
+    );
+
     test('live events bootstrap cursor and mark chat cache stale', () async {
       wsRepo.emitEvent(
         WsEvent(

@@ -454,7 +454,10 @@ func (c *Client) handleSessionRPC(session *Session, enc EncryptedMessage, direct
 }
 
 func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCRequest) {
-	ctx := context.Background()
+	ctx := session.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var result any
 	var respErr string
 
@@ -465,6 +468,9 @@ func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCR
 		if err != nil {
 			respErr = "invalid echo params: " + err.Error()
 		} else {
+			if phase, ok := params["syncing"].(bool); ok {
+				session.syncing.Store(phase)
+			}
 			result = params
 		}
 	} else {
@@ -673,7 +679,35 @@ func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 		c.relayLost(connEpoch)
 		return
 	}
+	c.interruptSession(connEpoch)
 	c.clearSessionForEpoch(connEpoch)
+}
+
+// Stop direct backpressure and pending reads before waiting for writeMu.
+func (c *Client) interruptSession(epoch uint64) {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	if c.connEpoch == epoch && c.session != nil {
+		if c.session.cancel != nil {
+			c.session.cancel()
+		}
+		c.session.peer().close()
+	}
+}
+
+func (c *Client) PhoneState() string {
+	c.stateMu.RLock()
+	defer c.stateMu.RUnlock()
+	if c.activeSession == nil {
+		if c.session != nil {
+			return "connecting"
+		}
+		return "offline"
+	}
+	if c.activeSession.syncing.Load() {
+		return "syncing"
+	}
+	return "connected"
 }
 
 func (c *Client) Transport() string {
@@ -821,6 +855,7 @@ func (c *Client) installSession(session *Session) error {
 	if session == nil {
 		return ErrNoActiveSession
 	}
+	c.interruptSession(session.connEpoch)
 
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()
@@ -871,6 +906,9 @@ func (c *Client) clearSession(session *Session) {
 
 func (c *Client) clearCurrentSessionLocked() {
 	if c.session != nil {
+		if c.session.cancel != nil {
+			c.session.cancel()
+		}
 		c.session.peer().close()
 	}
 	c.session = nil
@@ -879,6 +917,9 @@ func (c *Client) clearCurrentSessionLocked() {
 
 func (c *Client) clearSessionLocked(session *Session) {
 	if c.session == session {
+		if session.cancel != nil {
+			session.cancel()
+		}
 		session.peer().close()
 		c.session = nil
 	}

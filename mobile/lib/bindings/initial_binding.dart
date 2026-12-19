@@ -75,7 +75,7 @@ class InitialBinding extends Bindings {
       permanent: true,
     );
     Get.put<SessionManager>(
-      SessionManager(rpcTimeout: const Duration(minutes: 5)),
+      SessionManager(rpcTimeout: const Duration(seconds: 90)),
       permanent: true,
     );
     Get.put<RelayWsClient>(

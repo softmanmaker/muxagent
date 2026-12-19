@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/services.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -44,7 +46,155 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
 
   StreamSubscription<WsMachineStatus>? _machineStatusSub;
   VoidCallback? _machinesListener;
-  bool _isReconnecting = false;
+  StreamSubscription<dynamic>? _network;
+  StreamSubscription<String>? _loss;
+  StreamSubscription<String>? _gaps;
+  Timer? _health;
+  final _retries = <String, Timer>{};
+  final _failures = <String, int>{};
+  final _checking = <String, int>{};
+  bool _foreground = true;
+  String? _route;
+  String? _addresses;
+  int _sample = 0;
+  DateTime? _lastSwitch;
+  bool _changedInBackground = false;
+
+  void _observeNetwork() {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    _network = const EventChannel('muxagent/network')
+        .receiveBroadcastStream()
+        .listen((event) {
+          final old = _route;
+          _route = event.toString();
+          if (old != null && old != _route) _networkChanged();
+        }, onError: (Object _) {});
+    unawaited(_sampleInterfaces());
+  }
+
+  Future<void> _sampleInterfaces() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    final sample = ++_sample;
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      );
+      if (isClosed || sample != _sample) return;
+      final next =
+          (interfaces
+                  .expand(
+                    (i) => i.addresses.map((a) => '${i.name}/${a.address}'),
+                  )
+                  .toList()
+                ..sort())
+              .join(',');
+      final old = _addresses;
+      _addresses = next;
+      if (old != null &&
+          old != next &&
+          (_lastSwitch == null ||
+              DateTime.now().difference(_lastSwitch!) >
+                  const Duration(seconds: 2)))
+        _networkChanged();
+    } catch (_) {
+      /* Native callbacks and encrypted heartbeat remain available. */
+    }
+  }
+
+  void _networkChanged() {
+    if (isClosed) return;
+    if (!_foreground) {
+      _changedInBackground = true;
+      return;
+    }
+    _lastSwitch = DateTime.now();
+    _changedInBackground = false;
+    _wsRepo.networkChanged();
+    for (final m in machines) {
+      _restart(m.machineId, resetSession: false);
+    }
+  }
+
+  void _restart(String id, {bool resetSession = true}) {
+    if (isClosed ||
+        _wsRepo.yielded(id) ||
+        !machines.any((m) => m.machineId == id))
+      return;
+    _checking.remove(id);
+    _retries.remove(id)?.cancel();
+    _recovery.supersede(id, resetSession: resetSession);
+    if (_foreground) unawaited(_recover(id));
+  }
+
+  void _retry(String id) {
+    if (isClosed ||
+        !_foreground ||
+        _wsRepo.yielded(id) ||
+        _retries.containsKey(id))
+      return;
+    final n = _failures[id] ?? 0;
+    _failures[id] = n + 1;
+    final seconds = n >= 5 ? 30 : 1 << n;
+    _retries[id] = Timer(Duration(seconds: seconds), () {
+      _retries.remove(id);
+      if (machines.any((m) => m.machineId == id)) unawaited(_recover(id));
+    });
+  }
+
+  Future<void> _recover(String id) async {
+    if (isClosed || !_foreground || _wsRepo.yielded(id)) return;
+    final epoch = _recovery.version(id);
+    try {
+      final result = await _recovery.recoverMachine(id);
+      if (epoch != _recovery.version(id) || isClosed) return;
+      if (result.sessionReady &&
+          result.resyncOutcome != ResyncOutcome.failed &&
+          result.metadata == MetadataRecoveryState.complete) {
+        _failures.remove(id);
+        _retries.remove(id)?.cancel();
+      } else {
+        _retry(id);
+      }
+    } catch (_) {
+      if (epoch == _recovery.version(id)) _retry(id);
+    }
+  }
+
+  Future<void> _check(String id, {bool resume = false}) async {
+    if (isClosed || !_foreground || _wsRepo.yielded(id)) return;
+    final epoch = _recovery.version(id);
+    if (!resume && (_checking[id] == epoch || _retries.containsKey(id))) return;
+    _checking[id] = epoch;
+    try {
+      if (!_wsRepo.hasSession(id)) {
+        if (resume) {
+          _restart(id);
+        } else {
+          await _recover(id);
+        }
+        return;
+      }
+      final healthy = await _wsRepo.probe(id);
+      if (isClosed || epoch != _recovery.version(id)) return;
+      if (!healthy) {
+        _restart(id);
+        return;
+      }
+      if (resume) await _recover(id);
+    } finally {
+      if (_checking[id] == epoch) _checking.remove(id);
+    }
+  }
+
+  void _startHealth() {
+    _health?.cancel();
+    _health = Timer.periodic(const Duration(seconds: 12), (_) {
+      unawaited(_sampleInterfaces());
+      for (final m in machines) {
+        unawaited(_check(m.machineId));
+      }
+    });
+  }
 
   @override
   void onInit() {
@@ -53,6 +203,14 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _subscribeToMachineCatalog();
     unawaited(_loadMachines());
     _subscribeToMachineStatus();
+    _loss = _wsRepo.reconnects.listen(
+      (id) => _restart(id, resetSession: false),
+    );
+    _gaps = _eventRepo.gaps.listen((id) {
+      unawaited(_recover(id));
+    });
+    _observeNetwork();
+    _startHealth();
   }
 
   int _tapGeneration = 0;
@@ -131,6 +289,13 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   @override
   void onClose() {
     _eventRepo.notifications?.detach();
+    _health?.cancel();
+    _network?.cancel();
+    _loss?.cancel();
+    _gaps?.cancel();
+    for (final timer in _retries.values) {
+      timer.cancel();
+    }
     WidgetsBinding.instance.removeObserver(this);
     _machineStatusSub?.cancel();
     if (_machinesListener != null) {
@@ -142,31 +307,26 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _reconnectAllMachines();
-    }
-  }
-
-  Future<void> _reconnectAllMachines() async {
-    if (_isReconnecting) return;
-    _isReconnecting = true;
-    try {
-      // Detect TCP half-open: relay thinks connected but socket is dead
-      if (_wsRepo.relayConnected.value && !_wsRepo.isConnected) {
-        await _wsRepo.resetConnection(reason: 'stale connection on resume');
+      _foreground = true;
+      _startHealth();
+      unawaited(_sampleInterfaces());
+      if (_changedInBackground) {
+        _networkChanged();
+        return;
       }
-      for (final machine in machines) {
-        // The OS may have suspended the direct channel without a socket close.
-        // Reconcile the replay cursor even when the connection still looks up.
-        try {
-          await _recovery.recoverMachine(machine.machineId);
-        } catch (error) {
-          debugPrint(
-            '[MainShell] resume recovery failed: ${error.runtimeType}',
-          );
-        }
+      for (final m in machines) {
+        unawaited(_check(m.machineId, resume: true));
       }
-    } finally {
-      _isReconnecting = false;
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _foreground = false;
+      _health?.cancel();
+      for (final timer in _retries.values) {
+        timer.cancel();
+      }
+      _retries.clear();
+      unawaited(_eventRepo.flushCursors());
     }
   }
 
@@ -257,22 +417,17 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _connectMachineInBackground(PairedMachine machine) async {
-    final result = await connectMachine(machine);
-    if (!result.sessionReady) {
-      debugPrint(
-        '[MainShell] connect ${machine.machineId} did not establish a session'
-        '${result.transportError != null ? ': ${result.transportError}' : ''}',
-      );
-    }
-  }
+  Future<void> _connectMachineInBackground(PairedMachine machine) =>
+      _recover(machine.machineId);
 
   Future<ReconnectRecoveryResult> connectMachine(PairedMachine machine) async {
     try {
-      return await _recovery.recoverMachine(
-        machine.machineId,
-        transcriptMode: TranscriptRecoveryMode.metadataOnly,
-      );
+      final id = machine.machineId;
+      _retries.remove(id)?.cancel();
+      _recovery.supersede(id, explicit: true);
+      final result = await _recovery.recoverMachine(id);
+      if (!result.sessionReady) _retry(id);
+      return result;
     } catch (e) {
       return ReconnectRecoveryResult(
         machineId: machine.machineId,
@@ -294,7 +449,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
           (m) => m.machineId == status.machineId,
         );
         if (machine != null && !_wsRepo.hasSession(machine.machineId)) {
-          _connectMachineInBackground(machine);
+          _restart(machine.machineId);
         }
       }
     });

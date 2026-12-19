@@ -76,6 +76,15 @@ class WsSessionRepository {
 
   bool hasSession(String machineId) => _sessions.hasSession(machineId);
 
+  Stream<String> get reconnects => _relay.reconnects;
+  bool yielded(String id) => _relay.yielded(id);
+  Rx<ConnState> stateFor(String id) => _relay.stateFor(id);
+  bool syncing(String id) => _relay.syncing.contains(id);
+  void setSyncing(String id, bool value) => _relay.setSyncing(id, value);
+  void replace(String id, {bool explicit = false}) =>
+      _relay.replace(id, explicit: explicit);
+  void networkChanged() => _relay.networkChanged();
+  Future<bool> probe(String id) => _relay.probe(id);
   String? transportFor(String machineId) => _relay.paths[machineId];
   RxBool get relayConnected => _relay.relayConnected;
   Rx<ConnState> get connectionState => _relay.connectionState;

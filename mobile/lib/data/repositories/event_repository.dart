@@ -132,6 +132,59 @@ class EventRepository {
     _sub = _wsRepo.events.listen(_onWsEvent);
   }
 
+  final _holes = StreamController<String>.broadcast();
+  Stream<String> get gaps => _holes.stream;
+  final _held = <String, Map<int, AgentEvent>>{};
+  final _opening = <String>{};
+  void beginRecovery(String id) {
+    _opening.add(id);
+  }
+
+  void endRecovery(String id) {
+    if (_opening.remove(id)) {
+      final pending = _held.remove(id)?.values.toList() ?? [];
+      pending.sort((a, b) => a.seq.compareTo(b.seq));
+      for (final e in pending) {
+        if (_shouldApplyCommittedEvent(e)) _commitLive(e);
+      }
+    }
+  }
+
+  void abandonRecovery(String id) {
+    _opening.remove(id);
+    _resyncFenceByMachine.remove(id);
+    _held.remove(id);
+  }
+
+  void _hold(AgentEvent event) {
+    final id = event.machineId;
+    final pending = _held.putIfAbsent(id, () => {});
+    final first = pending.isEmpty;
+    if (pending.length < 512) pending[event.seq] = event;
+    if (first && !_opening.contains(id) && !_holes.isClosed) _holes.add(id);
+  }
+
+  void _commitLive(AgentEvent event) {
+    final id = event.machineId;
+    final cursor = _replayCursorByMachine[id];
+    if (cursor != null && event.seq != cursor.lastSeq + 1) {
+      if (event.seq > cursor.lastSeq + 1) _hold(event);
+      return;
+    }
+    _trackLiveReplayCursor(event);
+    _processEvent(event);
+    final pending = _held[id];
+    if (pending == null) return;
+    pending.removeWhere((seq, _) => seq <= lastSeqFor(id));
+    while (pending.isNotEmpty) {
+      final next = pending.remove(lastSeqFor(id) + 1);
+      if (next == null) break;
+      _trackLiveReplayCursor(next);
+      _processEvent(next);
+    }
+    if (pending.isEmpty) _held.remove(id);
+  }
+
   Stream<AgentEvent> get events => _eventController.stream;
 
   /// Emits only when session metadata changes (status, runFinished, runFailed, register).
@@ -384,17 +437,21 @@ class EventRepository {
 
     final event = _parseWsEvent(wsEvent);
     if (event == null || event.type == null) return;
-    if (!_shouldApplyCommittedEvent(event)) return;
-
+    if (_opening.contains(event.machineId)) {
+      _hold(event);
+      return;
+    }
     final fence = _resyncFenceByMachine[event.machineId];
     if (fence != null) {
-      fence.bufferedEvents.add(event);
+      if (fence.bufferedEvents.length < 512) {
+        fence.bufferedEvents.add(event);
+      } else {
+        _hold(event);
+      }
       return;
     }
 
-    _trackLiveReplayCursor(event);
-
-    _processEvent(event);
+    if (_shouldApplyCommittedEvent(event)) _commitLive(event);
   }
 
   bool _shouldApplyCommittedEvent(AgentEvent event) {
@@ -428,7 +485,7 @@ class EventRepository {
     _setReplayCursor(
       event.machineId,
       ReplayCursor(streamEpoch: existing.streamEpoch, lastSeq: event.seq),
-      persist: false,
+      persist: true,
     );
   }
 
@@ -499,16 +556,26 @@ class EventRepository {
 
   void _scheduleReplayCursorPersist() {
     _replayCursorDirty = true;
-    _replayCursorPersistTimer?.cancel();
+    if (_replayCursorPersistTimer?.isActive == true) return;
     _replayCursorPersistTimer = Timer(_replayCursorPersistDebounce, () {
       unawaited(_persistReplayCursors());
     });
   }
 
+  Future<void> _saving = Future.value();
+  Future<void> flushCursors() => _persistReplayCursors();
+
   Future<void> _persistReplayCursors() async {
-    if (!_replayCursorDirty) return;
+    if (!_replayCursorDirty) return _saving;
     _replayCursorDirty = false;
-    await _replayCursors.saveAll(_replayCursorByMachine);
+    final snapshot = Map<String, ReplayCursor>.of(_replayCursorByMachine);
+    _saving = _saving.then((_) => _replayCursors.saveAll(snapshot)).catchError((
+      Object error,
+    ) {
+      _replayCursorDirty = true;
+      debugPrint('[Replay] cursor save failed: $error');
+    });
+    await _saving;
   }
 
   void _processEvent(AgentEvent event) {
@@ -732,8 +799,17 @@ class EventRepository {
   Future<ResyncResult> resync(String machineId) async {
     final cursor = _replayCursorByMachine[machineId];
     final lastSeq = cursor?.lastSeq ?? 0;
-    final streamEpoch = cursor?.streamEpoch;
+    var streamEpoch = cursor?.streamEpoch;
     final fence = _ResyncFenceState();
+    _opening.remove(machineId);
+    fence.bufferedEvents.addAll(
+      _held.remove(machineId)?.values ?? const <AgentEvent>[],
+    );
+    void check() {
+      if (!identical(_resyncFenceByMachine[machineId], fence))
+        throw StateError('recovery superseded');
+    }
+
     var highestSeqApplied = lastSeq;
     var highestSeqAccountedFor = lastSeq;
     var fenceDrained = false;
@@ -760,23 +836,29 @@ class EventRepository {
       );
       if (cursor == null) {
         final head = await _wsRepo.fetchReplayHead(machineId: machineId);
+        check();
+        if (head.streamEpoch <= 0)
+          throw const FormatException('Invalid replay epoch');
+        streamEpoch = head.streamEpoch;
         final targetSeq = _bootstrapObservedSeqByMachine[machineId] ?? 0;
         highestSeqAccountedFor = targetSeq;
         _setReplayCursor(
           machineId,
           ReplayCursor(streamEpoch: head.streamEpoch, lastSeq: targetSeq),
         );
-        drainFence(targetSeq);
-        debugPrint(
-          '[Resync] machine=$machineId outcome=noCursor '
-          'streamEpoch=${head.streamEpoch} replayedThroughSeq=${head.replayedThroughSeq}',
-        );
-        return ResyncResult(
-          outcome: ResyncOutcome.noCursor,
-          lastSeqUsed: 0,
-          highestSeqApplied: 0,
-          streamEpoch: head.streamEpoch,
-        );
+        if (head.replayedThroughSeq <= targetSeq) {
+          drainFence(targetSeq);
+          debugPrint(
+            '[Resync] machine=$machineId outcome=noCursor '
+            'streamEpoch=${head.streamEpoch} replayedThroughSeq=${head.replayedThroughSeq}',
+          );
+          return ResyncResult(
+            outcome: ResyncOutcome.noCursor,
+            lastSeqUsed: 0,
+            highestSeqApplied: 0,
+            streamEpoch: head.streamEpoch,
+          );
+        }
       }
       int? responseEpoch;
       final response = await _wsRepo.consumeResyncPages(
@@ -784,6 +866,9 @@ class EventRepository {
         lastSeq: lastSeq,
         streamEpoch: streamEpoch,
         onPage: (page) {
+          check();
+          if (page.streamEpoch != streamEpoch)
+            throw const FormatException('replay stream changed');
           if (page.streamEpoch <= 0) {
             throw const FormatException('Invalid replay epoch');
           }
@@ -805,6 +890,7 @@ class EventRepository {
         },
       );
 
+      check();
       final responseEpochValue = response.streamEpoch;
       if (responseEpochValue <= 0) {
         debugPrint(
@@ -828,44 +914,37 @@ class EventRepository {
 
       switch (response.status) {
         case ReplayResyncStatus.reset:
+        case ReplayResyncStatus.gap:
+          // The retained range cannot close this gap. Invalidate the cache
+          // before establishing a new baseline and requesting session.load.
+          await _chatCacheRepo?.markMachineCachesStale(machineId);
+          check();
+          for (final s in sessions.values.where(
+            (s) => s.machineId == machineId,
+          )) {
+            _transcriptSeqBySession.remove(s.id);
+          }
           _setReplayCursor(
             machineId,
-            ReplayCursor(streamEpoch: responseEpochValue, lastSeq: 0),
+            ReplayCursor(
+              streamEpoch: responseEpochValue,
+              lastSeq: response.replayedThroughSeq,
+            ),
           );
+          highestSeqAccountedFor = response.replayedThroughSeq;
           drainFence(response.replayedThroughSeq);
-          debugPrint(
-            '[Resync] machine=$machineId outcome=reset '
-            'lastSeq=$lastSeq streamEpoch=$responseEpochValue',
-          );
           return ResyncResult(
-            outcome: ResyncOutcome.reset,
+            outcome: response.status == ReplayResyncStatus.reset
+                ? ResyncOutcome.reset
+                : ResyncOutcome.incomplete,
             lastSeqUsed: lastSeq,
-            highestSeqApplied: lastSeq,
-            streamEpoch: responseEpochValue,
-          );
-        case ReplayResyncStatus.gap:
-          drainFence(response.replayedThroughSeq);
-          debugPrint(
-            '[Resync] machine=$machineId outcome=incomplete '
-            'lastSeq=$lastSeq streamEpoch=$responseEpochValue '
-            'replayedThroughSeq=${response.replayedThroughSeq}',
-          );
-          return ResyncResult(
-            outcome: ResyncOutcome.incomplete,
-            lastSeqUsed: lastSeq,
-            highestSeqApplied: lastSeq,
+            highestSeqApplied: highestSeqApplied,
             streamEpoch: responseEpochValue,
           );
         case ReplayResyncStatus.ok:
-          if (response.replayedThroughSeq > highestSeqApplied) {
-            highestSeqApplied = response.replayedThroughSeq;
-            _setReplayCursor(
-              machineId,
-              ReplayCursor(
-                streamEpoch: responseEpochValue,
-                lastSeq: response.replayedThroughSeq,
-              ),
-            );
+          if (responseEpochValue != streamEpoch ||
+              response.replayedThroughSeq != highestSeqApplied) {
+            throw const FormatException('missing replay events');
           }
           drainFence(highestSeqApplied);
           debugPrint(
@@ -909,6 +988,7 @@ class EventRepository {
       return;
     }
     _resyncFenceByMachine.remove(machineId);
+    fence.bufferedEvents.sort((a, b) => a.seq.compareTo(b.seq));
     for (final event in fence.bufferedEvents) {
       if (event.seq <= 0) {
         continue;
@@ -919,8 +999,7 @@ class EventRepository {
       if (!_shouldApplyCommittedEvent(event)) {
         continue;
       }
-      _trackLiveReplayCursor(event);
-      _processEvent(event);
+      _commitLive(event);
     }
     fence.bufferedEvents.clear();
   }
@@ -949,6 +1028,8 @@ class EventRepository {
       if (event.seq <= 0 || event.seq <= nextHighest) {
         continue;
       }
+      if (event.machineId != machineId || event.seq != nextHighest + 1)
+        throw const FormatException('non-contiguous event replay');
       _processEvent(event);
       if (event.seq > nextHighest) {
         nextHighest = event.seq;
@@ -1666,6 +1747,7 @@ class EventRepository {
   }
 
   void dispose() {
+    unawaited(_holes.close());
     _replayCursorPersistTimer?.cancel();
     unawaited(_persistReplayCursors());
     _sub.cancel();

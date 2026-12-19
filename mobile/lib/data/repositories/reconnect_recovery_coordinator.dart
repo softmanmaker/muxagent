@@ -45,9 +45,21 @@ class ReconnectRecoveryCoordinator {
   final _notifications = StreamController<ReconnectRecoveryResult>.broadcast();
   // Join repeated recovery requests for the same machine onto one future.
   final Map<String, Future<ReconnectRecoveryResult>> _inflightByRequest = {};
-  // Serialize transport/session recovery so concurrent machine reconnects do
-  // not interleave websocket/session establishment on the shared relay client.
-  Future<void> _transportQueue = Future.value();
+  final _versions = <String, int>{};
+  final _queues = <String, Future<void>>{};
+  int version(String id) => _versions[id] ?? 0;
+
+  // A confirmed failure or an explicit reconnect must bypass all waiters.
+  void supersede(String id, {bool explicit = false, bool resetSession = true}) {
+    _versions[id] = version(id) + 1;
+    _queues.remove(id);
+    for (final mode in TranscriptRecoveryMode.values) {
+      _inflightByRequest.remove(_requestKey(id, mode));
+    }
+    _eventRepo.abandonRecovery(id);
+    if (resetSession) _wsRepo.replace(id, explicit: explicit);
+    _wsRepo.setSyncing(id, false);
+  }
 
   ReconnectRecoveryCoordinator({
     required PairedMachineRepository machines,
@@ -76,16 +88,29 @@ class ReconnectRecoveryCoordinator {
     final future = completer.future;
     _inflightByRequest[requestKey] = future;
 
-    _transportQueue = _transportQueue.catchError((_) {}).then((_) async {
+    final attempt = version(machineId);
+    final prior = _queues[machineId] ?? Future<void>.value();
+    _queues[machineId] = prior.catchError((_) {}).then((_) async {
       try {
+        if (attempt != version(machineId))
+          throw StateError('recovery superseded');
+        if (transcriptMode == TranscriptRecoveryMode.replayIfPossible)
+          _eventRepo.beginRecovery(machineId);
         final outcome = await _recoverMachine(
           machineId,
           transcriptMode: transcriptMode,
         );
+        if (attempt == version(machineId) && !_notifications.isClosed)
+          _notifications.add(outcome);
         completer.complete(outcome);
       } catch (e, st) {
         completer.completeError(e, st);
       } finally {
+        if (version(machineId) == attempt &&
+            transcriptMode == TranscriptRecoveryMode.replayIfPossible) {
+          _eventRepo.endRecovery(machineId);
+          _wsRepo.setSyncing(machineId, false);
+        }
         if (identical(_inflightByRequest[requestKey], future)) {
           _inflightByRequest.remove(requestKey);
         }
@@ -103,7 +128,14 @@ class ReconnectRecoveryCoordinator {
     String machineId, {
     required TranscriptRecoveryMode transcriptMode,
   }) async {
+    final attempt = version(machineId);
+    void check() {
+      if (attempt != version(machineId))
+        throw StateError('recovery superseded');
+    }
+
     final machine = await _machines.getMachine(machineId);
+    check();
     if (machine == null) {
       debugPrint('[ReconnectRecovery] machine not found: $machineId');
       return _emit(
@@ -138,6 +170,7 @@ class ReconnectRecoveryCoordinator {
       if (!alreadyActiveTransport) {
         try {
           await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
+          check();
           if (!_wsRepo.hasSession(machineId)) {
             await _wsRepo.startSession(machine: machine);
           }
@@ -146,6 +179,7 @@ class ReconnectRecoveryCoordinator {
         }
       }
 
+      check();
       final sessionReady =
           _wsRepo.hasSession(machineId) &&
           (_wsRepo.isConnected ||
@@ -170,15 +204,21 @@ class ReconnectRecoveryCoordinator {
         );
       }
 
+      if (transcriptMode == TranscriptRecoveryMode.replayIfPossible)
+        _wsRepo.setSyncing(machineId, true);
       final resync = transcriptMode == TranscriptRecoveryMode.metadataOnly
           ? null
           : await _eventRepo.resync(machineId);
       // Keep metadata/session-status repair ordered so resolve-based metadata
       // refresh runs before status repair and pending-approval hydration.
+      check();
       final knownSessions = await _eventRepo.syncKnownSessions(machineId);
+      check();
       final statuses = await _eventRepo.reconcileSessionStatus(machineId);
+      check();
       final approvals = await _eventRepo.fetchPendingApprovals(machineId);
 
+      check();
       final transcript = resync == null
           ? TranscriptRecoveryState.skipped
           : switch (resync.outcome) {
@@ -219,6 +259,7 @@ class ReconnectRecoveryCoordinator {
       );
       return _emit(result);
     } catch (e) {
+      check();
       final sessionReady =
           _wsRepo.hasSession(machineId) &&
           (_wsRepo.isConnected ||
@@ -249,7 +290,6 @@ class ReconnectRecoveryCoordinator {
   }
 
   ReconnectRecoveryResult _emit(ReconnectRecoveryResult result) {
-    _notifications.add(result);
     return result;
   }
 

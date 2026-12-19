@@ -59,10 +59,8 @@ class SessionManager {
     required KeyPair clientEphemeralKeyPair,
     required Completer<void> completer,
   }) {
+    invalidateSession(machineId, StateError('session superseded'));
     final state = getOrCreate(machineId);
-    if (state.session != null || state.sessionCompleter != null) {
-      throw StateError('session already in progress');
-    }
     state.clientEphemeralPubB64 = clientEphemeralPubB64;
     state.clientEphemeralKeyPair = clientEphemeralKeyPair;
     state.sessionCompleter = completer;
@@ -112,13 +110,14 @@ class SessionManager {
 
   Completer<RpcResponseEnvelopeDto> registerPendingRpc(
     String machineId,
-    String msgId,
-  ) {
+    String msgId, {
+    Duration? timeout,
+  }) {
     final state = getOrCreate(machineId);
     final completer = Completer<RpcResponseEnvelopeDto>();
     state.pendingRpc[msgId] = completer;
     state.pendingTimers[msgId]?.cancel();
-    state.pendingTimers[msgId] = Timer(rpcTimeout, () {
+    state.pendingTimers[msgId] = Timer(timeout ?? rpcTimeout, () {
       failPendingRpc(machineId, msgId, 'rpc timeout');
     });
     return completer;
@@ -145,6 +144,14 @@ class SessionManager {
     state.pendingTimers.remove(msgId)?.cancel();
     if (completer != null && !completer.isCompleted) {
       completer.completeError(error);
+    }
+  }
+
+  void failRequests(String machineId, Object error) {
+    final state = _sessions[machineId];
+    if (state == null) return;
+    for (final id in state.pendingRpc.keys.toList()) {
+      failPendingRpc(machineId, id, error);
     }
   }
 

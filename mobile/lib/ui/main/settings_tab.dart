@@ -227,7 +227,8 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
     if (activeSessionIds.contains(machineId)) {
       return MachineConnectionDisplayState.online;
     }
-    if (connectingMachines.contains(machineId)) {
+    if (connectingMachines.contains(machineId) ||
+        controller.reconnecting(machineId)) {
       return MachineConnectionDisplayState.connecting;
     }
     if (!relayConnected) {
@@ -249,9 +250,8 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: (connected || connecting)
-          ? null
-          : () => controller.connectMachine(machine),
+      onTap: connected ? null : () => controller.connectMachine(machine),
+      onLongPress: connected ? () => controller.connectMachine(machine) : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: const BoxDecoration(

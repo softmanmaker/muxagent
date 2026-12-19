@@ -1,6 +1,7 @@
 package relayws
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -18,6 +19,9 @@ const (
 )
 
 type Session struct {
+	ctx       context.Context
+	cancel    context.CancelFunc
+	syncing   atomic.Bool
 	machineID string
 	connEpoch uint64
 	key       [32]byte
@@ -29,6 +33,7 @@ type Session struct {
 
 func newSession(machineID string, key [32]byte, connEpoch uint64) *Session {
 	s := &Session{machineID: machineID, connEpoch: connEpoch, key: key}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.link.Store(&directPeer{})
 	return s
 }

@@ -53,7 +53,8 @@ func newStatusCmd() *cobra.Command {
 			defer resp.Body.Close()
 
 			var health struct {
-				Transport string `json:"transport"`
+				Transport  string `json:"transport"`
+				PhoneState string `json:"phone_state"`
 			}
 			_ = json.NewDecoder(resp.Body).Decode(&health)
 			// Calculate uptime
@@ -67,6 +68,9 @@ func newStatusCmd() *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout(), "Daemon is running")
 			fmt.Fprintf(cmd.OutOrStdout(), "  Address: %s\n", state.Address)
+			if health.PhoneState != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  Phone state: %s\n", health.PhoneState)
+			}
 			if health.Transport != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Phone:   %s\n", health.Transport)
 			}

@@ -78,6 +78,7 @@ jobs:
         working-directory: mobile
         run: |
           flutter test test/data/services/ws test/data/repositories/ws_session_repository_test.dart
+          flutter test test/data/repositories/session_manager_test.dart test/data/repositories/event_repository_recovery_test.dart test/data/repositories/reconnect_recovery_coordinator_test.dart test/ui/chat/chat_viewmodel_recovery_test.dart test/ui/main/main_shell_viewmodel_test.dart
           flutter test test/domain/message_test.dart
           flutter test test/ui/auth/auth_screen_test.dart
           flutter test test/ui/welcome/welcome_screen_test.dart

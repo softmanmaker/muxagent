@@ -239,22 +239,19 @@ void main() {
       expect(result.knownSessionsOk, isTrue);
     });
 
-    test(
-      'known-sessions failure degrades metadata',
-      () async {
-        eventRepo.knownSessionsResult = RepairStepResult.failure(
-          StateError('boom'),
-        );
+    test('known-sessions failure degrades metadata', () async {
+      eventRepo.knownSessionsResult = RepairStepResult.failure(
+        StateError('boom'),
+      );
 
-        final result = await coordinator.recoverMachine('machine-1');
+      final result = await coordinator.recoverMachine('machine-1');
 
-        expect(result.transcript, TranscriptRecoveryState.complete);
-        expect(result.metadata, MetadataRecoveryState.degraded);
-        expect(result.knownSessionsOk, isFalse);
-        expect(result.statusesOk, isTrue);
-        expect(result.approvalsOk, isTrue);
-      },
-    );
+      expect(result.transcript, TranscriptRecoveryState.complete);
+      expect(result.metadata, MetadataRecoveryState.degraded);
+      expect(result.knownSessionsOk, isFalse);
+      expect(result.statusesOk, isTrue);
+      expect(result.approvalsOk, isTrue);
+    });
 
     test(
       'background recovery skips transcript replay but repairs metadata',
@@ -318,6 +315,25 @@ void main() {
         'reconcile',
         'approvals',
       ]);
+    });
+
+    test('a superseding reconnect bypasses an unfinished recovery', () async {
+      final blocker = Completer<void>();
+      eventRepo.resyncBlocker = blocker;
+      final old = coordinator.recoverMachine('machine-1');
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final rejected = expectLater(old, throwsStateError);
+      coordinator.supersede('machine-1');
+      eventRepo.resyncBlocker = null;
+      final fresh = await coordinator
+          .recoverMachine('machine-1')
+          .timeout(const Duration(seconds: 2));
+      expect(fresh.sessionReady, isTrue);
+      blocker.complete();
+      await rejected;
+      expect(eventRepo.callOrder.where((s) => s == 'approvals'), hasLength(1));
     });
 
     test('joins duplicate in-flight recovery requests', () async {

@@ -74,6 +74,14 @@ func (r *SessionRegistry) MachinesForClient(clientID uuid.UUID) []uuid.UUID {
 	return ids
 }
 
+// ClientEphemeral identifies a single connection attempt, even across
+// WebSocket changes. It is never used as a credential.
+func (r *SessionRegistry) ClientEphemeral(id uuid.UUID) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.machineToClient[id].clientEphemeral
+}
+
 func (r *SessionRegistry) GetSessionClient(machineID uuid.UUID) (uuid.UUID, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

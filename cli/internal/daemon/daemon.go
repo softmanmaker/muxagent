@@ -140,11 +140,13 @@ func (d *Daemon) Start() error {
 	// HTTP endpoints for daemon control only
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		transport := ""
+		state := "offline"
 		if d.relay != nil {
+			state = d.relay.PhoneState()
 			transport = d.relay.Transport()
 		}
 		control.WriteJSON(w, http.StatusOK, map[string]string{
-			"transport":   transport,
+			"transport": transport, "phone_state": state,
 			"status":      "ok",
 			"instance_id": d.instanceID,
 		})
