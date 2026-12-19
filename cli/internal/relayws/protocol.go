@@ -60,6 +60,7 @@ type SessionInitMessage struct {
 }
 
 type SessionAckMessage struct {
+	DirectVersion       int         `json:"direct_version,omitempty"`
 	ClientEphemeralPub  string      `json:"client_ephemeral_pub,omitempty"`
 	WebRTC              bool        `json:"webrtc,omitempty"`
 	Type                MessageType `json:"type"`
@@ -69,6 +70,7 @@ type SessionAckMessage struct {
 }
 
 type SessionEndMessage struct {
+	Reason    string      `json:"reason,omitempty"`
 	Type      MessageType `json:"type"`
 	MachineID string      `json:"machine_id"`
 }

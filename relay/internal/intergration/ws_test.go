@@ -259,6 +259,10 @@ func TestWS_HandshakeAndRouting(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var revoked map[string]string
+	wsRead(t, machineConn, &revoked)
+	require.Equal(t, "key-revoked", revoked["type"])
+	require.Equal(t, fingerprint, revoked["fingerprint"])
 	expectSessionEnd(t, machineConn, machineID)
 	require.NoError(t, clientConn.SetReadDeadline(time.Now().Add(2*time.Second)))
 	_, _, err = clientConn.ReadMessage()

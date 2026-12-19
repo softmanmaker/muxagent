@@ -285,6 +285,16 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
                 ],
               ),
             ),
+            if (connected) ...[
+              Text(
+                controller.transportFor(machine.machineId) ?? 'Relay',
+                style: AppTypography.mono(
+                  fontSize: 12,
+                  color: AppTheme.textMetadata,
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             _buildStatusPill(status),
           ],
         ),

@@ -48,5 +48,5 @@ func TestRelayLossClosesDirectSession(t *testing.T) {
 		t.Fatal("read loop failed to stop")
 	}
 	require.Nil(t, c.currentActiveSession())
-	require.True(t, session.direct.closed)
+	require.True(t, session.peer().closed)
 }

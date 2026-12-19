@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"sync/atomic"
 
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/hkdf"
@@ -20,12 +21,16 @@ type Session struct {
 	machineID string
 	connEpoch uint64
 	key       [32]byte
-	direct    directPeer
+	link      atomic.Pointer[directPeer]
+	detached  atomic.Bool
+	signer    string
 	eventSeq  uint64 // guarded by Client.writeMu
 }
 
 func newSession(machineID string, key [32]byte, connEpoch uint64) *Session {
-	return &Session{machineID: machineID, connEpoch: connEpoch, key: key}
+	s := &Session{machineID: machineID, connEpoch: connEpoch, key: key}
+	s.link.Store(&directPeer{})
+	return s
 }
 
 func deriveSessionKey(sharedSecret []byte, transcript string) ([32]byte, error) {
@@ -78,4 +83,12 @@ func (s *Session) decrypt(msgType, msgID, nonceB64, ciphertextB64 string) ([]byt
 
 func buildAAD(machineID, msgType, msgID string) string {
 	return aadPrefix + "|" + machineID + "|" + msgType + "|" + msgID
+}
+
+func (s *Session) peer() *directPeer {
+	if p := s.link.Load(); p != nil {
+		return p
+	}
+	s.link.CompareAndSwap(nil, &directPeer{})
+	return s.link.Load()
 }

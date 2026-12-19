@@ -218,11 +218,8 @@ class AttachSessionViewModel extends GetxController {
 
     isLoadingRuntimes.value = true;
     try {
-      if (!_wsRepo.relayConnected.value) {
-        await _wsRepo.resetConnection(reason: 'runtime.list reconnect');
-      }
-      await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
       if (!_wsRepo.hasSession(machine.machineId)) {
+        await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
         await _wsRepo.startSession(machine: machine);
       }
 
@@ -309,11 +306,8 @@ class AttachSessionViewModel extends GetxController {
 
     isLoading.value = true;
     try {
-      if (!_wsRepo.relayConnected.value) {
-        await _wsRepo.resetConnection(reason: 'relay disconnected');
-      }
-      await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
       if (!_wsRepo.hasSession(machine.machineId)) {
+        await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
         await _wsRepo.startSession(machine: machine);
       }
 

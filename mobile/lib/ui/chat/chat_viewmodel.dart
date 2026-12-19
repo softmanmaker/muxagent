@@ -306,6 +306,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final usageVersion = 0.obs;
   final isRecoveringAfterReconnect = false.obs;
   String get cwd => effectiveCwd.value;
+  String? get transportPath => _wsRepo.transportFor(machineId);
   Rx<ConnState> get transportState => _wsRepo.connectionState;
   ConnState get currentTransportState => _wsRepo.connectionState.value;
   bool get canPrompt =>

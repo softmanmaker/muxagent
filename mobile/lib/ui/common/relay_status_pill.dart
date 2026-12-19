@@ -23,7 +23,8 @@ class RelayStatusPill extends StatelessWidget {
       final connected = vm.relayConnected.value;
       final state = vm.relayConnectionState.value;
 
-      if (connected) return const SizedBox.shrink();
+      if (connected || state == ConnState.connected)
+        return const SizedBox.shrink();
 
       final bool isReconnecting = state == ConnState.reconnecting;
       return _RelayStatusChip(

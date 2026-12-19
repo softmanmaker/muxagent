@@ -63,10 +63,26 @@ The relay checks active key and machine records every minute, including changes
 committed elsewhere. A failed check closes the connection. The hub and quotas
 are process-local. Both peers must reach the same relay instance.
 
-Keep the relay connection open during direct WebRTC use. The updated CLI
-closes the direct channel on relay loss, session replacement or session end.
-Losing only the direct channel leaves the relay path available. Already started
-agent work may continue after disconnection.
+## Direct transport
+
+Use matching CLI and mobile builds. Pairing, authentication, ICE signaling,
+revocation and session exit use the shared relay socket. An established direct
+channel survives relay outages. Revocations cannot be delivered while offline.
+Explicit session ends and replacement still tear down the old channel.
+Already started agent work may continue after disconnection.
+
+The first attempt uses host candidates without STUN. If that fails, peers
+retry with STUN, then use the relay if direct transport is unavailable.
+WebRTC uses ephemeral ICE sockets without an additional fixed listening port.
+The selected on-link host pair is displayed as LAN. Other direct pairs display
+WebRTC. Run `muxagent daemon status` on the computer, or check the machine
+list and chat header on the phone. The CLI currently hosts one phone session
+per machine.
+
+Direct envelopes use ordered fragments for large messages. While direct,
+notification hints stay on the peer connection, so relay-based push delivery
+is unavailable for these events. If both paths are lost, a fresh session is
+required. The application does not automatically replay an ambiguous RPC.
 
 | Setting under `rate_limit` | Default | Scope |
 | --- | ---: | --- |

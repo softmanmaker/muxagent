@@ -122,9 +122,10 @@ class ReconnectRecoveryCoordinator {
 
     try {
       final alreadyActiveTransport =
-          _wsRepo.relayConnected.value &&
-          _wsRepo.isConnected &&
-          _wsRepo.hasSession(machineId);
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       debugPrint(
         '[ReconnectRecovery] machine=$machineId start '
         'transcriptMode=${transcriptMode.name} '
@@ -146,9 +147,10 @@ class ReconnectRecoveryCoordinator {
       }
 
       final sessionReady =
-          _wsRepo.relayConnected.value &&
-          _wsRepo.isConnected &&
-          _wsRepo.hasSession(machineId);
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       if (!sessionReady) {
         debugPrint(
           '[ReconnectRecovery] machine=$machineId transcript=failed '
@@ -218,9 +220,10 @@ class ReconnectRecoveryCoordinator {
       return _emit(result);
     } catch (e) {
       final sessionReady =
-          _wsRepo.relayConnected.value &&
-          _wsRepo.isConnected &&
-          _wsRepo.hasSession(machineId);
+          _wsRepo.hasSession(machineId) &&
+          (_wsRepo.isConnected ||
+              _wsRepo.transportFor(machineId) == 'LAN' ||
+              _wsRepo.transportFor(machineId) == 'WebRTC');
       final transcript = transcriptMode == TranscriptRecoveryMode.metadataOnly
           ? TranscriptRecoveryState.skipped
           : sessionReady

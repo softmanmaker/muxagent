@@ -179,7 +179,7 @@ func (c *Client) SetAgentChat(service *agentchat.Service) {
 }
 
 func (c *Client) Connect(ctx context.Context) error {
-	oldConn := c.detachActiveConnection()
+	oldConn := c.detachForReconnect()
 	if oldConn != nil {
 		_ = c.closeConn(oldConn)
 	}
@@ -275,8 +275,7 @@ func (c *Client) Run(ctx context.Context) error {
 		return ErrRelayNotConnected
 	}
 
-	// The relay is the authority for session lifetime, including direct peers.
-	defer c.clearSessionForEpoch(connEpoch)
+	defer c.relayLost(connEpoch)
 	for {
 		select {
 		case <-ctx.Done():
@@ -302,6 +301,15 @@ func (c *Client) Run(ctx context.Context) error {
 			}
 			if err := c.handleSessionInit(connEpoch, msg); err != nil && !isExpectedRelayDrop(err) {
 				log.Printf("session-init error: %v", err)
+			}
+		case "key-revoked":
+			var revoked struct {
+				Fingerprint string `json:"fingerprint"`
+			}
+			if json.Unmarshal(raw, &revoked) == nil {
+				if active := c.currentActiveSession(); active != nil && active.signer != "" && active.signer == revoked.Fingerprint {
+					c.clearSession(active)
+				}
 			}
 		case MessageTypeSessionEnd:
 			var msg SessionEndMessage
@@ -380,6 +388,7 @@ func (c *Client) handleSessionInit(connEpoch uint64, msg SessionInitMessage) err
 	}
 
 	session := newSession(c.machineID, key, connEpoch)
+	session.signer = claims.Fingerprint
 	if err := c.installSession(session); err != nil {
 		return err
 	}
@@ -393,6 +402,7 @@ func (c *Client) handleSessionInit(connEpoch uint64, msg SessionInitMessage) err
 		ClientEphemeralPub:  msg.ClientEphemeralPub,
 		Signature:           ackSig,
 		WebRTC:              true,
+		DirectVersion:       2,
 	}); err != nil {
 		return err
 	}
@@ -658,7 +668,55 @@ func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 	if msg.MachineID == "" || msg.MachineID != c.machineID {
 		return
 	}
+	if msg.Reason == "transport-lost" {
+		c.relayLost(connEpoch)
+		return
+	}
 	c.clearSessionForEpoch(connEpoch)
+}
+
+func (c *Client) Transport() string {
+	session := c.currentActiveSession()
+	if session == nil {
+		return ""
+	}
+	if path := session.peer().path(); path != "" {
+		return path
+	}
+	if session.detached.Load() {
+		return ""
+	}
+	return "Relay"
+}
+
+func (c *Client) relayLost(epoch uint64) {
+	c.lockWriteState()
+	defer c.unlockWriteState()
+	if c.connEpoch != epoch {
+		return
+	}
+	if s := c.activeSession; s != nil && s.peer().path() != "" {
+		s.detached.Store(true)
+		return
+	}
+	c.clearCurrentSessionLocked()
+}
+
+func (c *Client) detachForReconnect() *websocket.Conn {
+	c.lockWriteState()
+	defer c.unlockWriteState()
+	if s := c.activeSession; s != nil && s.detached.Load() && s.peer().path() != "" {
+		if c.keyring != nil {
+			if _, ok := c.keyring.SignPub(s.signer); !ok {
+				return c.detachActiveConnectionLocked()
+			}
+		}
+		old := c.conn
+		c.conn = nil
+		c.connEpoch++
+		return old
+	}
+	return c.detachActiveConnectionLocked()
 }
 
 func (c *Client) clearSessionForEpoch(connEpoch uint64) {
@@ -752,7 +810,9 @@ func (c *Client) publishActiveConnection(conn *websocket.Conn) uint64 {
 func (c *Client) publishActiveConnectionLocked(conn *websocket.Conn) uint64 {
 	c.connEpoch++
 	c.conn = conn
-	c.clearCurrentSessionLocked()
+	if c.activeSession == nil || !c.activeSession.detached.Load() {
+		c.clearCurrentSessionLocked()
+	}
 	return c.connEpoch
 }
 
@@ -810,7 +870,7 @@ func (c *Client) clearSession(session *Session) {
 
 func (c *Client) clearCurrentSessionLocked() {
 	if c.session != nil {
-		c.session.direct.close()
+		c.session.peer().close()
 	}
 	c.session = nil
 	c.activeSession = nil
@@ -818,7 +878,7 @@ func (c *Client) clearCurrentSessionLocked() {
 
 func (c *Client) clearSessionLocked(session *Session) {
 	if c.session == session {
-		session.direct.close()
+		session.peer().close()
 		c.session = nil
 	}
 	if c.activeSession == session {
@@ -877,7 +937,7 @@ func (c *Client) writeEncryptedForActiveSession(build func(session *Session) (En
 	conn := c.conn
 	session := c.activeSession
 	c.stateMu.RUnlock()
-	if conn == nil {
+	if conn == nil && (session == nil || !session.detached.Load()) {
 		return ErrRelayNotConnected
 	}
 	if session == nil {
@@ -897,7 +957,7 @@ func (c *Client) writeEncryptedForActiveSession(build func(session *Session) (En
 	if currentEpochNow != currentEpoch {
 		return ErrStaleRelaySession
 	}
-	if currentConn == nil {
+	if currentConn == nil && !session.detached.Load() {
 		return ErrRelayNotConnected
 	}
 	if currentConn != conn {
@@ -910,9 +970,14 @@ func (c *Client) writeEncryptedForActiveSession(build func(session *Session) (En
 		return ErrStaleRelaySession
 	}
 
-	// Notification hints still go through the relay so it can deliver pushes.
-	if msg.Hint == nil && session.direct.send(msg) {
-		return nil
+	if session.peer().path() != "" {
+		if session.peer().send(msg) {
+			return nil
+		}
+		return ErrNoActiveSession
+	}
+	if session.detached.Load() {
+		return ErrNoActiveSession
 	}
 	return writeJSONTo(conn, msg)
 }
@@ -947,7 +1012,13 @@ func (c *Client) writeForSession(session *Session, msg EncryptedMessage, relayOn
 	conn := c.conn
 	currentSession := c.activeSession
 	c.stateMu.RUnlock()
-	if currentEpoch != session.connEpoch {
+	if currentSession == session && !relayOnly && session.peer().path() != "" {
+		if session.peer().send(msg) {
+			return nil
+		}
+		return ErrNoActiveSession
+	}
+	if session.detached.Load() || currentEpoch != session.connEpoch {
 		return ErrStaleRelaySession
 	}
 	if conn == nil {
@@ -960,9 +1031,6 @@ func (c *Client) writeForSession(session *Session, msg EncryptedMessage, relayOn
 		return ErrStaleRelaySession
 	}
 
-	if !relayOnly && session.direct.send(msg) {
-		return nil
-	}
 	return writeJSONTo(conn, msg)
 }
 

@@ -115,6 +115,7 @@ type sessionAckMessage struct {
 }
 
 type sessionEndMessage struct {
+	Reason    string `json:"reason,omitempty"`
 	Type      WSType `json:"type"`
 	MachineID string `json:"machine_id"`
 }

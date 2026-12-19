@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -51,6 +52,10 @@ func newStatusCmd() *cobra.Command {
 			}
 			defer resp.Body.Close()
 
+			var health struct {
+				Transport string `json:"transport"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&health)
 			// Calculate uptime
 			uptime := ""
 			if state.StartTime != "" {
@@ -62,6 +67,9 @@ func newStatusCmd() *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout(), "Daemon is running")
 			fmt.Fprintf(cmd.OutOrStdout(), "  Address: %s\n", state.Address)
+			if health.Transport != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  Phone:   %s\n", health.Transport)
+			}
 			if state.PID > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "  PID:     %d\n", state.PID)
 			}

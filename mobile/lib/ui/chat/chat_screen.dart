@@ -353,6 +353,16 @@ class ChatScreen extends GetView<ChatViewModel> {
                       Row(
                         children: [
                           _buildStatusPill(controller.sessionStatus.value),
+                          if (controller.transportPath case final path?) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              path,
+                              style: AppTypography.mono(
+                                fontSize: 11,
+                                color: AppTheme.textMetadata,
+                              ),
+                            ),
+                          ],
                           if (controller.hasModeOptions &&
                               controller.currentMode.value != null) ...[
                             const SizedBox(width: 6),

@@ -189,7 +189,7 @@ class SessionManager {
   }
 
   void failPendingSessions(Object error) {
-    for (final entry in _sessions.entries) {
+    for (final entry in _sessions.entries.toList()) {
       final machineId = entry.key;
       final state = entry.value;
       if (state.session == null && state.sessionCompleter != null) {

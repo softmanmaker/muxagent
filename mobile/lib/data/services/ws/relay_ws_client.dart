@@ -49,6 +49,9 @@ class RelayWsClient {
   final _machineStatus = StreamController<WsMachineStatus>.broadcast();
 
   final Map<String, PairedMachine> _machines = {};
+  final paths = <String, String>{}.obs;
+  final _detached = <String>{};
+  Timer? _relayRetry;
   final Map<String, DirectPeer> _directPeers = {};
   final Map<String, OrderedTransportEvents<WsEvent>> _orderedEvents = {};
   MasterKey? _masterKey;
@@ -69,6 +72,40 @@ class RelayWsClient {
   Stream<WsMachineStatus> get machineStatus => _machineStatus.stream;
 
   bool get isConnected => _ws.isConnected;
+
+  void _relayLost(Object error, String url) {
+    final pending = _registeredCompleter;
+    _registeredCompleter = null;
+    if (pending != null && !pending.isCompleted) pending.completeError(error);
+    relayConnected.value = false;
+    _sessions.failPendingSessions(error);
+    for (final id in _sessions.activeSessionIds) {
+      if (_directPeers[id]?.active == true) {
+        _detached.add(id);
+      } else {
+        _sessions.invalidateSession(id, error);
+      }
+    }
+    _connectedRelayHttpUrl = null;
+    if (_detached.isEmpty) {
+      connectionState.value = ConnState.disconnected;
+    } else {
+      connectionState.value = ConnState.connected;
+      _retryRelay(url);
+    }
+  }
+
+  void _retryRelay(String url) {
+    _relayRetry?.cancel();
+    _relayRetry = Timer(const Duration(seconds: 5), () async {
+      if (_detached.isEmpty || relayConnected.value) return;
+      try {
+        await connect(relayHttpUrl: url);
+      } catch (_) {
+        if (_detached.isNotEmpty) _retryRelay(url);
+      }
+    });
+  }
 
   Future<void> connect({required String relayHttpUrl}) async {
     final targetRelayHttpUrl = _normalizeRelayHttpUrl(relayHttpUrl);
@@ -95,15 +132,15 @@ class RelayWsClient {
       await resetConnection(reason: 'stale relay socket');
     }
     if (_connectFuture != null) {
-      connectionState.value = ConnState.reconnecting;
+      if (_detached.isEmpty) connectionState.value = ConnState.reconnecting;
       return _connectFuture!;
     }
     final pendingRegistration = _registeredCompleter;
     if (_ws.isConnected && pendingRegistration != null) {
-      connectionState.value = ConnState.reconnecting;
+      if (_detached.isEmpty) connectionState.value = ConnState.reconnecting;
       return pendingRegistration.future;
     }
-    connectionState.value = ConnState.reconnecting;
+    if (_detached.isEmpty) connectionState.value = ConnState.reconnecting;
 
     final future = _connectInternal(targetRelayHttpUrl);
     _connectFuture = future;
@@ -135,20 +172,8 @@ class RelayWsClient {
     await _ws.connect(
       wsUrl,
       onMessage: _handleMessage,
-      onError: (err) {
-        _connectedRelayHttpUrl = null;
-        relayConnected.value = false;
-        connectionState.value = ConnState.disconnected;
-        _registeredCompleter?.completeError(err);
-        _sessions.endAll(err);
-      },
-      onDone: () {
-        _connectedRelayHttpUrl = null;
-        relayConnected.value = false;
-        connectionState.value = ConnState.disconnected;
-        _registeredCompleter?.completeError('socket closed');
-        _sessions.endAll('socket closed');
-      },
+      onError: (err) => _relayLost(err, relayHttpUrl),
+      onDone: () => _relayLost('socket closed', relayHttpUrl),
     );
 
     final connectToken = await _tokens.buildConnectToken(
@@ -158,7 +183,6 @@ class RelayWsClient {
 
     _registeredCompleter = Completer<void>();
     debugPrint('[WS] connect masterId=${masterKey.id}');
-    debugPrint('[WS] connect token=$connectToken');
     debugPrint('[WS] sending register as client to $wsUrl');
     _ws.sendJson(
       WsRegister(
@@ -225,6 +249,12 @@ class RelayWsClient {
   }
 
   Future<void> endSession(String machineId) async {
+    final peer = _directPeers[machineId];
+    if (peer != null && peer.active) {
+      try {
+        await peer.send('muxagent-end');
+      } catch (_) {}
+    }
     if (!_ws.isConnected) {
       _sessions.endSession(machineId);
       return;
@@ -321,6 +351,7 @@ class RelayWsClient {
   }
 
   Future<void> resetConnection({Object? reason}) async {
+    _relayRetry?.cancel();
     final error = reason ?? 'connection reset';
     _connectedRelayHttpUrl = null;
     relayConnected.value = false;
@@ -374,10 +405,16 @@ class RelayWsClient {
         case WsMessageType.sessionAck:
           await _handleSessionAck(
             WsSessionAck.fromJson(msg),
-            supportsDirect: msg['webrtc'] == true,
+            supportsDirect: msg['direct_version'] == 2,
           );
           return;
         case WsMessageType.sessionEnd:
+          final id = WsSessionEnd.fromJson(msg).machineId;
+          if (msg['reason'] == 'transport-lost' &&
+              _directPeers[id]?.active == true) {
+            _detached.add(id);
+            return;
+          }
           _sessions.invalidateSession(
             WsSessionEnd.fromJson(msg).machineId,
             StateError('session ended by relay'),
@@ -397,6 +434,10 @@ class RelayWsClient {
           return;
         case WsMessageType.machineOffline:
           final status = WsMachineStatus.fromJson(msg);
+          if (_directPeers[status.machineId]?.active == true) {
+            _detached.add(status.machineId);
+            return;
+          }
           _sessions.invalidateSession(
             status.machineId,
             StateError('machine offline'),
@@ -407,8 +448,12 @@ class RelayWsClient {
           final error = WsErrorMessage.fromJson(msg);
           debugPrint('[WS] error from relay: ${error.error}');
           if (_registeredCompleter != null) {
-            _registeredCompleter?.completeError(error.error);
-            _sessions.endAll(error.error);
+            final pending = _registeredCompleter;
+            _registeredCompleter = null;
+            if (pending != null && !pending.isCompleted)
+              pending.completeError(error.error);
+            if (error.error.toLowerCase().contains('revoked'))
+              _sessions.endAll(error.error);
           } else {
             _errors.add(error);
             _sessions.failPendingSessions(error.error);
@@ -496,14 +541,23 @@ class RelayWsClient {
         }
       },
     );
+    paths[machineId] = 'Relay';
     _sessions.activateSession(machineId, session);
-    _sessions.completeSession(machineId);
-    if (supportsDirect) {
-      unawaited(_connectDirect(session));
-    }
+    if (supportsDirect) await _connectDirect(session);
+    if (identical(_sessions.getSession(machineId), session))
+      _sessions.completeSession(machineId);
   }
 
   void _pruneSessionTransports() {
+    for (final id in paths.keys.toList()) {
+      if (!_sessions.hasSession(id)) {
+        paths.remove(id);
+        _detached.remove(id);
+      }
+    }
+    if (_detached.isEmpty && !relayConnected.value && paths.isEmpty) {
+      connectionState.value = ConnState.disconnected;
+    }
     for (final machineId in _orderedEvents.keys.toList()) {
       if (!_sessions.hasSession(machineId)) {
         _orderedEvents.remove(machineId)?.close();
@@ -526,39 +580,63 @@ class RelayWsClient {
   }
 
   Future<void> _connectDirect(SessionCrypto session) async {
-    final machineId = session.machineId;
-    final peer = DirectPeer();
-    final previous = _directPeers[machineId];
-    _directPeers[machineId] = peer;
-    if (previous != null) unawaited(_closeDirect(previous));
+    final id = session.machineId;
+    for (final mode in ['lan', 'webrtc']) {
+      if (!identical(_sessions.getSession(id), session) || !_ws.isConnected)
+        return;
+      final peer = DirectPeer();
+      _directPeers[id] = peer;
+      bool current() =>
+          identical(_directPeers[id], peer) &&
+          identical(_sessions.getSession(id), session);
+      try {
+        await peer.connect(
+          lan: mode == 'lan',
+          exchangeOffer: (offer) async {
+            if (!current()) throw StateError('session ended');
+            return callRpcDecoded(
+              machineId: id,
+              method: directOfferMethod,
+              params: {'sdp': offer, 'mode': mode},
+              decode: (json) => json['sdp'] as String,
+            );
+          },
+          onPath: (path) {
+            if (current()) paths[id] = path;
+          },
+          onLost: () {
+            if (!current() || paths[id] == 'Relay') return;
+            _directPeers.remove(id);
+            if (_detached.contains(id) || !_ws.isConnected) {
+              _sessions.invalidateSession(
+                id,
+                StateError('direct channel closed'),
+              );
+              final machine = _machines[id];
+              if (machine != null) unawaited(_reopen(machine));
+            } else {
+              paths[id] = 'Relay';
+            }
+          },
+          onMessage: (raw) {
+            if (current()) _handleMessage(raw, directMachineId: id);
+          },
+        );
+        return;
+      } catch (_) {
+        if (current()) _directPeers.remove(id);
+        await _closeDirect(peer);
+      }
+    }
+  }
+
+  Future<void> _reopen(PairedMachine machine) async {
     try {
-      await peer.connect(
-        exchangeOffer: (offer) async {
-          if (!identical(_sessions.getSession(machineId), session)) {
-            throw StateError('session ended');
-          }
-          return callRpcDecoded(
-            machineId: machineId,
-            method: directOfferMethod,
-            params: {'sdp': offer},
-            decode: (json) => json['sdp'] as String,
-          );
-        },
-        onMessage: (raw) {
-          if (identical(_directPeers[machineId], peer) &&
-              identical(_sessions.getSession(machineId), session)) {
-            _handleMessage(raw, directMachineId: machineId);
-          }
-        },
-      );
-      if (identical(_directPeers[machineId], peer)) {
-        debugPrint('[WebRTC] direct data channel ready');
-      }
+      await connect(relayHttpUrl: machine.relayHttpUrl);
+      if (!_sessions.hasSession(machine.machineId))
+        await startSession(machine: machine);
     } catch (_) {
-      if (identical(_directPeers[machineId], peer)) {
-        _directPeers.remove(machineId);
-      }
-      await _closeDirect(peer);
+      // A later machine-online event can restore this session.
     }
   }
 
@@ -573,9 +651,12 @@ class RelayWsClient {
     }
     final payload = message.toJson();
     final peer = _directPeers[machineId];
-    if (!relayOnly && peer != null && await peer.send(jsonEncode(payload))) {
+    if (!relayOnly && peer != null && peer.active) {
+      await peer.send(jsonEncode(payload));
       return;
     }
+    if (_detached.contains(machineId))
+      throw StateError('direct channel closed');
     if (!identical(_sessions.getSession(machineId), session)) {
       throw StateError('session ended');
     }

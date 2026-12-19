@@ -44,6 +44,7 @@ class SettingsTabViewModel extends GetxController {
   final connectingMachines = <String>{}.obs;
   final uiEffect = Rxn<UiEffect>();
 
+  String? transportFor(String id) => _wsRepo.transportFor(id);
   RxBool get relayConnected => _wsRepo.relayConnected;
   ValueListenable<List<PairedMachine>> get machinesListenable =>
       _machineRepo.machinesListenable;

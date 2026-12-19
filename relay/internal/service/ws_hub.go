@@ -199,7 +199,12 @@ func (h *WSHub) revocationVersion() uint64 {
 func (h *WSHub) DisconnectKey(masterID uuid.UUID, fingerprint string) {
 	h.mu.Lock()
 	h.revocations++
-	var targets []*lockedConn
+	var targets, machines []*lockedConn
+	for _, m := range h.machines {
+		if m.MasterID == masterID {
+			machines = append(machines, m.conn)
+		}
+	}
 	for _, c := range h.clients {
 		if c.MasterID == masterID && c.MasterSignKeyFingerprint == fingerprint {
 			h.unregisterClientLocked(c.ID)
@@ -207,6 +212,10 @@ func (h *WSHub) DisconnectKey(masterID uuid.UUID, fingerprint string) {
 		}
 	}
 	h.mu.Unlock()
+	// Notify machines even if a direct phone has already lost its relay socket.
+	for _, mc := range machines {
+		_ = mc.WriteJSON(map[string]string{"type": "key-revoked", "fingerprint": fingerprint})
+	}
 	for _, conn := range targets {
 		_ = conn.Close()
 	}

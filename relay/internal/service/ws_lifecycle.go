@@ -43,19 +43,19 @@ func (s *wsServiceImpl) disconnectClient(id uuid.UUID) {
 		if owner, ok := s.sessions.GetSessionClient(machineID); ok && owner == id {
 			s.sessions.EndSession(machineID)
 			if mc, ok := s.hub.GetMachine(machineID); ok {
-				_ = mc.conn.WriteJSON(sessionEndMessage{Type: WSTypeSessionEnd, MachineID: machineID.String()})
+				_ = mc.conn.WriteJSON(sessionEndMessage{Type: WSTypeSessionEnd, MachineID: machineID.String(), Reason: "transport-lost"})
 			}
 		}
 		unlock()
 	}
 }
 
-func (s *wsServiceImpl) endMachineSession(id uuid.UUID) {
+func (s *wsServiceImpl) endMachineSession(id uuid.UUID, reason string) {
 	owner, ok := s.sessions.GetSessionClient(id)
 	s.sessions.EndSession(id)
 	if ok {
 		if cc, ok := s.hub.GetClient(owner); ok {
-			_ = cc.conn.WriteJSON(sessionEndMessage{Type: WSTypeSessionEnd, MachineID: id.String()})
+			_ = cc.conn.WriteJSON(sessionEndMessage{Type: WSTypeSessionEnd, MachineID: id.String(), Reason: reason})
 		}
 	}
 }
@@ -68,7 +68,7 @@ func (s *wsServiceImpl) registerMachine(id, master uuid.UUID, hostname string, l
 	}
 	if previous != nil {
 		_ = previous.conn.Close()
-		s.endMachineSession(id)
+		s.endMachineSession(id, "replaced")
 	}
 	// Write the registration acknowledgement before any session-init can arrive.
 	if err := lc.WriteJSON(registeredMessage{Type: WSTypeRegistered, MachineID: id.String()}); err != nil {
@@ -82,7 +82,7 @@ func (s *wsServiceImpl) disconnectMachine(id uuid.UUID, lc *lockedConn) {
 	unlock := s.lockMachine(id)
 	mc, ok := s.hub.UnregisterMachineIfCurrent(id, lc)
 	if ok {
-		s.endMachineSession(id)
+		s.endMachineSession(id, "transport-lost")
 	}
 	unlock()
 	if ok {
@@ -110,6 +110,9 @@ func (s *wsServiceImpl) watchRegistration(ctx context.Context, done <-chan struc
 			} else {
 				key, err := s.masterKeys.FindByMasterAndFingerprint(check, masterID, fingerprint)
 				valid = err == nil && key.RevokedAt == nil
+				if err == nil && key.RevokedAt != nil {
+					s.hub.DisconnectKey(masterID, fingerprint)
+				}
 			}
 			cancel()
 			if !valid {

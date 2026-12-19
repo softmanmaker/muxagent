@@ -76,6 +76,7 @@ class WsSessionRepository {
 
   bool hasSession(String machineId) => _sessions.hasSession(machineId);
 
+  String? transportFor(String machineId) => _relay.paths[machineId];
   RxBool get relayConnected => _relay.relayConnected;
   Rx<ConnState> get connectionState => _relay.connectionState;
 
