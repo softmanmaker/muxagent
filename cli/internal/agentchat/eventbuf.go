@@ -128,7 +128,7 @@ func (b *EventBuffer) Push(event appwire.Event) appwire.Event {
 
 	b.seq++
 	event.Seq = b.seq
-	if event.Type == appwire.EventRunFinished && event.NotificationID != "" {
+	if event.Type == appwire.EventRunFinished && event.NotificationID != "" && event.NotificationAnchor == nil {
 		event.NotificationAnchor = b.completionAnchorLocked(event.SessionID)
 	}
 	eventSize := 1

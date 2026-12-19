@@ -587,10 +587,17 @@ func (s *Service) Prompt(_ context.Context, params appwire.PromptParams) (any, s
 			runFinished.CachedReadTokens = usage.CachedReadTokens
 			runFinished.CachedWriteTokens = usage.CachedWriteTokens
 		}
+		var anchor *appwire.NotificationAnchor
+		if provider, ok := s.runtime.(interface {
+			CompletionAnchor(string) *appwire.NotificationAnchor
+		}); ok {
+			anchor = provider.CompletionAnchor(sessionID)
+		}
 		if evErr := s.SendEvent(appwire.Event{
-			Type:      appwire.EventRunFinished,
-			SessionID: sessionID,
-			At:        now,
+			NotificationAnchor: anchor,
+			Type:               appwire.EventRunFinished,
+			SessionID:          sessionID,
+			At:                 now,
 			RunFinished: &appwire.RunFinishedEvent{
 				App: runFinished,
 			},

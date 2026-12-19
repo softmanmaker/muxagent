@@ -244,6 +244,12 @@ func TestClient_PromptStreamsEvents(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "end_turn", stopReason)
 
+	// Read the notification target before the event bridge has consumed any chunks.
+	anchor := client.CompletionAnchor(resp.SessionID)
+	require.NotNil(t, anchor)
+	require.NotEmpty(t, anchor.MessageID)
+	require.NotEmpty(t, anchor.TextSuffix)
+
 	events := collectEventsUntil(client.Events(), 5*time.Second, func(events []appwire.Event) bool {
 		return countEvents(events, appwire.EventMessageDelta) >= 3 &&
 			countEvents(events, appwire.EventToolCompleted) >= 1 &&

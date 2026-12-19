@@ -512,6 +512,26 @@ func isSessionListUnsupported(err error) bool {
 	return acp.IsMethodNotFoundError(err)
 }
 
+// CompletionAnchor reads the existing client only. A notification lookup must
+// never start a replacement runtime.
+func (m *Manager) CompletionAnchor(sessionID string) *appwire.NotificationAnchor {
+	m.mu.RLock()
+	rt := m.runtimes[m.sessionRuntime[sessionID]]
+	m.mu.RUnlock()
+	if rt == nil {
+		return nil
+	}
+	rt.mu.Lock()
+	client, ok := rt.client.(interface {
+		CompletionAnchor(string) *appwire.NotificationAnchor
+	})
+	rt.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return client.CompletionAnchor(sessionID)
+}
+
 func (m *Manager) Prompt(
 	ctx context.Context,
 	sessionID string,

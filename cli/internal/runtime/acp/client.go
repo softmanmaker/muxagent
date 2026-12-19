@@ -30,6 +30,7 @@ type Config struct {
 // sessionMsgState tracks streamed message IDs for a session when ACP updates
 // do not include stable message/part IDs.
 type sessionMsgState struct {
+	completion  appwire.NotificationAnchor
 	agentMsgID  string
 	agentPartID string
 	userMsgID   string
@@ -401,6 +402,7 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, content []domain.
 	c.msgMu.Lock()
 	state := c.ensureSessionMsgStateLocked(sessionID)
 	state.agentMsgID = uuid.NewString()
+	state.completion = appwire.NotificationAnchor{}
 	state.agentPartID = uuid.NewString()
 	c.msgMu.Unlock()
 
@@ -421,6 +423,22 @@ func (c *Client) Prompt(ctx context.Context, sessionID string, content []domain.
 		return "", nil, fmt.Errorf("parse session/prompt result: %w", err)
 	}
 	return resp.StopReason, resp.Usage, nil
+}
+
+// CompletionAnchor drains updates already queued before the prompt response.
+// The daemon event bridge may still be forwarding the last chunks to the phone.
+func (c *Client) CompletionAnchor(sessionID string) *appwire.NotificationAnchor {
+	if err := c.awaitHistoryDrain(sessionID); err != nil {
+		return nil
+	}
+	c.msgMu.Lock()
+	defer c.msgMu.Unlock()
+	state := c.sessionMsg[sessionID]
+	if state == nil || state.completion.MessageID == "" {
+		return nil
+	}
+	snapshot := state.completion
+	return &snapshot
 }
 
 // Cancel sends a cancel notification for the given session.
@@ -746,13 +764,23 @@ func (c *Client) handleAgentMessageChunk(sessionID string, raw json.RawMessage) 
 		state.agentPartID = uuid.NewString()
 	}
 	partID := state.agentPartID
+	delta := contentChunkDisplayText(update.Content)
+	if state.completion.MessageID != msgID {
+		state.completion = appwire.NotificationAnchor{MessageID: msgID}
+	}
+	// Keep a bounded suffix for providers that regenerate IDs on session.load.
+	tail := []rune(state.completion.TextSuffix + delta)
+	if len(tail) > 160 {
+		tail = tail[len(tail)-160:]
+	}
+	state.completion.TextSuffix = string(tail)
 	c.msgMu.Unlock()
 
 	c.emit(messagePartEvent(appwire.EventMessageDelta, sessionID, &update, appwire.MessagePartEventApp{
 		MessageID: msgID,
 		PartID:    partID,
 		Role:      appwire.MessageRoleAgent,
-		Delta:     contentChunkDisplayText(update.Content),
+		Delta:     delta,
 		PartType:  "text",
 	}))
 }
@@ -824,6 +852,7 @@ func (c *Client) handleUserMessageChunk(sessionID string, raw json.RawMessage) {
 	state.userPartID = partID
 	// A new user message marks the next assistant response boundary.
 	state.agentMsgID = ""
+	state.completion = appwire.NotificationAnchor{}
 	state.agentPartID = ""
 	c.msgMu.Unlock()
 
@@ -850,6 +879,10 @@ func (c *Client) handleToolCall(sessionID string, raw json.RawMessage) {
 		state.agentMsgID = uuid.NewString()
 	}
 	msgID := state.agentMsgID
+	if state.completion.MessageID != msgID {
+		state.completion = appwire.NotificationAnchor{MessageID: msgID}
+	}
+	state.completion.ToolCallID = update.ToolCallID
 	// Each tool gets its own partID and clears agentPartID so the next
 	// text chunk after a tool call creates a fresh message part instead
 	// of appending to the pre-tool text.
