@@ -79,7 +79,9 @@ class RelayWsClient {
 
   void replace(String id, {bool explicit = false}) {
     _forget(id, StateError('session superseded'));
-    if (explicit && _connectFuture != null && !relayConnected.value) {
+    // This method is only entered for a confirmed restart. A dial or
+    // registration left in flight by a suspended app must not be joined.
+    if (_connectFuture != null && !relayConnected.value) {
       _socketEpoch++;
       _connectFuture = null;
       final waiter = _registeredCompleter;
@@ -219,7 +221,9 @@ class RelayWsClient {
       debugPrint(
         '[WS] stale relayConnected=true without open socket; resetting',
       );
-      await resetConnection(reason: 'stale relay socket');
+      // An independent DataChannel can outlive the shared registration.
+      _relayLost(StateError('stale relay socket'), targetRelayHttpUrl);
+      await _ws.close();
     }
     if (_connectFuture != null) {
       if (_detached.isEmpty) connectionState.value = ConnState.reconnecting;
@@ -731,9 +735,12 @@ class RelayWsClient {
     _sessions.activateSession(machineId, session);
     _previousKeys[machineId] = clientEphemeralPubB64;
     stateFor(machineId).value = ConnState.connected;
-    _sessions.completeSession(machineId);
-    // Start replay immediately. ICE negotiation is independent of recovery.
-    if (supportsDirect) unawaited(_negotiate(session));
+    // Prefer direct transport for replay too. Superseding invalidates the
+    // handshake completer immediately, even during candidate gathering.
+    if (supportsDirect) await _negotiate(session);
+    if (identical(_sessions.getSession(machineId), session)) {
+      _sessions.completeSession(machineId);
+    }
   }
 
   void _pruneSessionTransports() {
@@ -996,6 +1003,9 @@ class RelayWsClient {
     if (probe &&
         error.toString() == 'rpc timeout' &&
         paths[machineId] == 'Relay' &&
+        !paths.entries.any(
+          (entry) => entry.key != machineId && entry.value == 'Relay',
+        ) &&
         _connectedRelayHttpUrl != null) {
       final url = _connectedRelayHttpUrl!;
       _socketEpoch++;

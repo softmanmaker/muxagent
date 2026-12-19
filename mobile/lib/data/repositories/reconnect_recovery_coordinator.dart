@@ -44,7 +44,6 @@ class ReconnectRecoveryCoordinator {
   final SessionChatCacheRepository _chatCacheRepo;
   final _notifications = StreamController<ReconnectRecoveryResult>.broadcast();
   // Join repeated recovery requests for the same machine onto one future.
-  final Map<String, Future<ReconnectRecoveryResult>> _inflightByRequest = {};
   final _running = <String, Completer<ReconnectRecoveryResult>>{};
   final _versions = <String, int>{};
   final _queues = <String, Future<void>>{};
@@ -56,7 +55,6 @@ class ReconnectRecoveryCoordinator {
     _queues.remove(id);
     for (final mode in TranscriptRecoveryMode.values) {
       final key = _requestKey(id, mode);
-      _inflightByRequest.remove(key);
       final waiter = _running.remove(key);
       if (waiter != null && !waiter.isCompleted)
         waiter.completeError(StateError('recovery superseded'));
@@ -84,7 +82,7 @@ class ReconnectRecoveryCoordinator {
         TranscriptRecoveryMode.replayIfPossible,
   }) {
     final requestKey = _requestKey(machineId, transcriptMode);
-    final pending = _inflightByRequest[requestKey];
+    final pending = _running[requestKey]?.future;
     if (pending != null) {
       return pending;
     }
@@ -93,7 +91,6 @@ class ReconnectRecoveryCoordinator {
     final future = completer.future;
     future.ignore();
     _running[requestKey] = completer;
-    _inflightByRequest[requestKey] = future;
 
     final attempt = version(machineId);
     final prior = _queues[machineId] ?? Future<void>.value();
@@ -118,8 +115,7 @@ class ReconnectRecoveryCoordinator {
           _eventRepo.endRecovery(machineId);
           _wsRepo.setSyncing(machineId, false);
         }
-        if (identical(_inflightByRequest[requestKey], future)) {
-          _inflightByRequest.remove(requestKey);
+        if (identical(_running[requestKey], completer)) {
           _running.remove(requestKey);
         }
       }
@@ -146,17 +142,15 @@ class ReconnectRecoveryCoordinator {
     check();
     if (machine == null) {
       debugPrint('[ReconnectRecovery] machine not found: $machineId');
-      return _emit(
-        ReconnectRecoveryResult(
-          machineId: machineId,
-          transcript: TranscriptRecoveryState.failed,
-          metadata: MetadataRecoveryState.skipped,
-          sessionReady: false,
-          statusesOk: false,
-          knownSessionsOk: false,
-          approvalsOk: false,
-          transportError: StateError('machine not found'),
-        ),
+      return ReconnectRecoveryResult(
+        machineId: machineId,
+        transcript: TranscriptRecoveryState.failed,
+        metadata: MetadataRecoveryState.skipped,
+        sessionReady: false,
+        statusesOk: false,
+        knownSessionsOk: false,
+        approvalsOk: false,
+        transportError: StateError('machine not found'),
       );
     }
 
@@ -198,17 +192,15 @@ class ReconnectRecoveryCoordinator {
           '[ReconnectRecovery] machine=$machineId transcript=failed '
           'metadata=skipped sessionReady=$sessionReady error=$transportError',
         );
-        return _emit(
-          ReconnectRecoveryResult(
-            machineId: machineId,
-            transcript: TranscriptRecoveryState.failed,
-            metadata: MetadataRecoveryState.skipped,
-            sessionReady: false,
-            statusesOk: false,
-            knownSessionsOk: false,
-            approvalsOk: false,
-            transportError: transportError,
-          ),
+        return ReconnectRecoveryResult(
+          machineId: machineId,
+          transcript: TranscriptRecoveryState.failed,
+          metadata: MetadataRecoveryState.skipped,
+          sessionReady: false,
+          statusesOk: false,
+          knownSessionsOk: false,
+          approvalsOk: false,
+          transportError: transportError,
         );
       }
 
@@ -265,7 +257,7 @@ class ReconnectRecoveryCoordinator {
         'approvalsOk=${result.approvalsOk} '
         'lastSeqUsed=${resync?.lastSeqUsed} highestSeqApplied=${resync?.highestSeqApplied}',
       );
-      return _emit(result);
+      return result;
     } catch (e) {
       check();
       final sessionReady =
@@ -282,23 +274,17 @@ class ReconnectRecoveryCoordinator {
         await _chatCacheRepo.markMachineCachesStale(machineId);
       }
       debugPrint('[ReconnectRecovery] recover $machineId failed: $e');
-      return _emit(
-        ReconnectRecoveryResult(
-          machineId: machineId,
-          transcript: transcript,
-          metadata: MetadataRecoveryState.skipped,
-          sessionReady: sessionReady,
-          statusesOk: false,
-          knownSessionsOk: false,
-          approvalsOk: false,
-          transportError: e,
-        ),
+      return ReconnectRecoveryResult(
+        machineId: machineId,
+        transcript: transcript,
+        metadata: MetadataRecoveryState.skipped,
+        sessionReady: sessionReady,
+        statusesOk: false,
+        knownSessionsOk: false,
+        approvalsOk: false,
+        transportError: e,
       );
     }
-  }
-
-  ReconnectRecoveryResult _emit(ReconnectRecoveryResult result) {
-    return result;
   }
 
   Future<void> dispose() async {
