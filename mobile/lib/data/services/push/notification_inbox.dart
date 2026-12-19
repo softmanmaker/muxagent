@@ -78,6 +78,17 @@ class NotificationInbox {
     _generation++;
   }
 
+  void cancelRecovery(String machine) {
+    if (_tap?.$1 == machine) {
+      _generation++;
+      _deadline?.cancel();
+      _tap = null;
+    }
+    for (final key in _pending.keys.where((k) => k.$1 == machine).toList()) {
+      _pending.remove(key)?.cancel();
+    }
+  }
+
   void open(Map<String, dynamic> data) {
     final key = _key(data);
     if (key == null || key == _tap) return;

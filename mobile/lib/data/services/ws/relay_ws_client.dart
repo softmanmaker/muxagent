@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muxagent/data/services/local/crypto_service.dart';
 
 import '../../../domain/enums.dart';
@@ -56,6 +57,59 @@ class RelayWsClient {
   final _generation = <String, int>{};
   final _previousKeys = <String, String>{};
   final _yielded = <String>{};
+  final _takenOver = <String>{}.obs;
+  final _takeovers = StreamController<String>.broadcast(sync: true);
+  Stream<String> get takeovers => _takeovers.stream;
+  bool takenOver(String id) => _takenOver.contains(id);
+  static const _ownerPrefs = 'phone_session_ownership_v1';
+  SharedPreferences? _preferences;
+
+  // Only keep public correlation values and paused machine IDs. Restarting
+  // a suspended app must not silently turn an automatic retry into a takeover.
+  Future<void> restoreOwnership() async {
+    final prefs = await SharedPreferences.getInstance();
+    _preferences = prefs;
+    final raw = prefs.getString(_ownerPrefs);
+    if (raw == null) return;
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      for (final entry in saved.entries) {
+        if (entry.value == false) {
+          _takenOver.add(entry.key);
+        } else if (entry.value is String) {
+          _previousKeys[entry.key] = entry.value as String;
+        }
+      }
+    } catch (_) {
+      debugPrint('[WS] Ignoring invalid saved connection state');
+    }
+  }
+
+  void _persistOwnership() {
+    final prefs = _preferences;
+    if (prefs == null) return;
+    final state = <String, dynamic>{
+      ..._previousKeys,
+      for (final id in _takenOver) id: false,
+    };
+    unawaited(
+      prefs
+          .setString(_ownerPrefs, jsonEncode(state))
+          .catchError((Object _) => false),
+    );
+  }
+
+  void _superseded(String id) {
+    if (takenOver(id)) return;
+    _takenOver.add(id);
+    _forget(id, StateError('session taken over by another device'));
+    _persistOwnership();
+    if (!_takeovers.isClosed) _takeovers.add(id);
+  }
+
+  @visibleForTesting
+  void receiveRelayFrame(String raw) => _handleMessage(raw);
+
   final _negotiating = <String, SessionCrypto>{};
   final _upgrades = <String, Timer>{};
   final _reconnects = StreamController<String>.broadcast();
@@ -64,7 +118,7 @@ class RelayWsClient {
   final _states = <String, Rx<ConnState>>{};
   Rx<ConnState> stateFor(String id) =>
       _states.putIfAbsent(id, () => ConnState.disconnected.obs);
-  bool yielded(String id) => _yielded.contains(id);
+  bool yielded(String id) => _yielded.contains(id) || takenOver(id);
   int generation(String id) => _generation[id] ?? 0;
   void _forget(String id, Object error) {
     _generation[id] = generation(id) + 1;
@@ -92,7 +146,9 @@ class RelayWsClient {
     }
     if (explicit) {
       _yielded.remove(id);
+      _takenOver.remove(id);
       _previousKeys.remove(id);
+      _persistOwnership();
     }
     if (!yielded(id)) stateFor(id).value = ConnState.reconnecting;
   }
@@ -376,6 +432,7 @@ class RelayWsClient {
     if (previous != null) init['replaces'] = previous;
     _ws.sendJson(init);
     _previousKeys[id] = clientEphemeralPubB64;
+    _persistOwnership();
     await sessionCompleter.future;
     debugPrint('[WS] session established for ${machine.machineId}');
   }
@@ -537,6 +594,7 @@ class RelayWsClient {
     _sessions.activeSessionIdsListenable.removeListener(
       _pruneSessionTransports,
     );
+    await _takeovers.close();
     await _reconnects.close();
     await _events.close();
     await _errors.close();
@@ -586,10 +644,9 @@ class RelayWsClient {
           if (msg['reason'] == 'superseded') {
             if (msg['client_ephemeral_pub'] != null &&
                 msg['client_ephemeral_pub'] !=
-                    _sessions.getClientEphemeralPub(id))
+                    (_sessions.getClientEphemeralPub(id) ?? _previousKeys[id]))
               return;
-            _yielded.add(id);
-            _forget(id, StateError('session taken over by another device'));
+            _superseded(id);
             return;
           }
           if (msg['reason'] == 'transport-lost' &&
@@ -627,7 +684,10 @@ class RelayWsClient {
             if (_sessions.getClientEphemeralPub(machine) !=
                 msg['client_ephemeral_pub'])
               return;
-            if (msg['busy'] == true) _yielded.add(machine);
+            if (msg['busy'] == true) {
+              _superseded(machine);
+              return;
+            }
             _forget(machine, error.error);
             return;
           }
@@ -823,6 +883,9 @@ class RelayWsClient {
           },
           onPath: (path) {
             if (current()) paths[id] = path;
+          },
+          onSuperseded: () {
+            if (current()) _superseded(id);
           },
           onLost: () {
             if (!current() || paths[id] == 'Relay') return;

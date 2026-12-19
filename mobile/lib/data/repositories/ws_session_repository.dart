@@ -76,6 +76,8 @@ class WsSessionRepository {
 
   bool hasSession(String machineId) => _sessions.hasSession(machineId);
 
+  Stream<String> get takeovers => _relay.takeovers;
+  bool takenOver(String id) => _relay.takenOver(id);
   Stream<String> get reconnects => _relay.reconnects;
   bool yielded(String id) => _relay.yielded(id);
   Rx<ConnState> stateFor(String id) => _relay.stateFor(id);

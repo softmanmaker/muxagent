@@ -33,7 +33,11 @@ type directPeer struct {
 	onClose func()
 }
 
-func (p *directPeer) close() {
+func (p *directPeer) close() { p.closeWithNotice(false) }
+
+// Stop accepting work immediately. A detached peer may have lost its
+// relay socket and can only learn why it was disconnected via SCTP.
+func (p *directPeer) closeWithNotice(superseded bool) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -43,6 +47,7 @@ func (p *directPeer) close() {
 	p.route = ""
 	notify := p.onClose
 	pc := p.pc
+	channel := p.channel
 	p.pc = nil
 	p.channel = nil
 	p.mu.Unlock()
@@ -50,7 +55,18 @@ func (p *directPeer) close() {
 		go notify()
 	}
 	if pc != nil {
-		go func() { _ = pc.Close() }()
+		go func() {
+			if superseded && channel != nil && channel.ReadyState() == webrtc.DataChannelStateOpen {
+				// Let the ordered control frame leave before tearing down SCTP.
+				// Bound cleanup independently of the new session's handshake.
+				fallback := time.AfterFunc(time.Second, func() { _ = pc.Close() })
+				if channel.SendText("muxagent-superseded") == nil {
+					time.Sleep(200 * time.Millisecond)
+				}
+				fallback.Stop()
+			}
+			_ = pc.Close()
+		}()
 	}
 }
 

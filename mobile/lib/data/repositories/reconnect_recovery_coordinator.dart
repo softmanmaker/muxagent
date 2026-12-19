@@ -81,6 +81,20 @@ class ReconnectRecoveryCoordinator {
     TranscriptRecoveryMode transcriptMode =
         TranscriptRecoveryMode.replayIfPossible,
   }) {
+    if (_wsRepo.yielded(machineId)) {
+      return Future.value(
+        ReconnectRecoveryResult(
+          machineId: machineId,
+          transcript: TranscriptRecoveryState.failed,
+          metadata: MetadataRecoveryState.skipped,
+          sessionReady: false,
+          statusesOk: false,
+          knownSessionsOk: false,
+          approvalsOk: false,
+          transportError: StateError('session paused'),
+        ),
+      );
+    }
     final requestKey = _requestKey(machineId, transcriptMode);
     final pending = _running[requestKey]?.future;
     if (pending != null) {

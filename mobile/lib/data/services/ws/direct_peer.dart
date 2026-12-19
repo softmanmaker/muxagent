@@ -23,6 +23,7 @@ class DirectPeer {
     required bool lan,
     required void Function(String path) onPath,
     required void Function() onLost,
+    required void Function() onSuperseded,
     required Future<String> Function(String offer) exchangeOffer,
     required void Function(String message) onMessage,
   }) async {
@@ -77,6 +78,10 @@ class DirectPeer {
     channel.onMessage = (message) {
       if (_closed) return;
       try {
+        if (!message.isBinary && message.text == 'muxagent-superseded') {
+          onSuperseded();
+          return;
+        }
         if (!message.isBinary &&
             (message.text == 'muxagent-path:LAN' ||
                 message.text == 'muxagent-path:WebRTC')) {

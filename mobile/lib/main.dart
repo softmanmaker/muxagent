@@ -15,6 +15,7 @@ import 'data/repositories/event_repository.dart';
 import 'data/repositories/language_preference_repository.dart';
 import 'data/repositories/session_chat_cache_repository.dart';
 import 'data/services/pairing_deep_link_coordinator.dart';
+import 'data/services/ws/relay_ws_client.dart';
 import 'data/services/push/push_notification_service.dart';
 import 'i18n/app_locales.dart';
 import 'i18n/app_translations.dart';
@@ -45,6 +46,7 @@ Future<void> main() async {
 
   // Load persisted session and chat-cache state before the UI starts.
   await Future.wait([
+    Get.find<RelayWsClient>().restoreOwnership(),
     Get.find<EventRepository>().init(),
     Get.find<SessionChatCacheRepository>().init(),
     pairingDeepLinkCoordinator.start(),

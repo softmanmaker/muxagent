@@ -679,19 +679,19 @@ func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 		c.relayLost(connEpoch)
 		return
 	}
-	c.interruptSession(connEpoch)
+	c.interruptSession(connEpoch, msg.Reason == "superseded")
 	c.clearSessionForEpoch(connEpoch)
 }
 
 // Stop direct backpressure and pending reads before waiting for writeMu.
-func (c *Client) interruptSession(epoch uint64) {
+func (c *Client) interruptSession(epoch uint64, superseded bool) {
 	c.stateMu.RLock()
 	defer c.stateMu.RUnlock()
 	if c.connEpoch == epoch && c.session != nil {
 		if c.session.cancel != nil {
 			c.session.cancel()
 		}
-		c.session.peer().close()
+		c.session.peer().closeWithNotice(superseded)
 	}
 }
 
@@ -855,7 +855,7 @@ func (c *Client) installSession(session *Session) error {
 	if session == nil {
 		return ErrNoActiveSession
 	}
-	c.interruptSession(session.connEpoch)
+	c.interruptSession(session.connEpoch, true)
 
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()

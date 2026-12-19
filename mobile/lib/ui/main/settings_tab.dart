@@ -244,7 +244,9 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
     final connected = status == MachineConnectionDisplayState.online;
     final connecting = status == MachineConnectionDisplayState.connecting;
     final hostname = machine.hostname ?? Tx.commonUnknownHost.tr;
-    final helperText = !connected && !connecting
+    final helperText = controller.takenOver(machine.machineId)
+        ? '${Tx.sessionTakenOver.tr} ${Tx.settingsTapToReconnect.tr}'
+        : !connected && !connecting
         ? Tx.settingsTapToReconnect.tr
         : null;
 

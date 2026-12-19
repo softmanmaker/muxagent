@@ -168,7 +168,13 @@ func exerciseDirectPeer(t *testing.T, endSession bool) {
 		require.Equal(t, frame, readEncryptedMessage(t, relaySocket))
 		return
 	}
-	machine.handleSessionEnd(2, SessionEndMessage{MachineID: "machine"})
+	machine.handleSessionEnd(2, SessionEndMessage{MachineID: "machine", Reason: "superseded"})
+	select {
+	case raw := <-clientFrames:
+		require.Equal(t, "muxagent-superseded", raw)
+	case <-time.After(3 * time.Second):
+		t.Fatal("detached phone did not receive takeover notice")
+	}
 	require.Nil(t, machine.currentActiveSession())
 	require.Error(t, machine.writeForSession(session, frame, false))
 	require.Eventually(t, func() bool { return channel.ReadyState() == webrtc.DataChannelStateClosed }, 3*time.Second, 10*time.Millisecond)

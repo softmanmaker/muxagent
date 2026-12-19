@@ -333,6 +333,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   String? get transportPath => _wsRepo.syncing(machineId)
       ? Tx.statusSyncing.tr
       : _wsRepo.transportFor(machineId);
+  bool get takenOver => _wsRepo.takenOver(machineId);
   Rx<ConnState> get transportState => _wsRepo.stateFor(machineId);
   ConnState get currentTransportState => transportState.value;
   bool get canPrompt =>

@@ -47,6 +47,7 @@ class SettingsTabViewModel extends GetxController {
 
   String? transportFor(String id) =>
       _wsRepo.syncing(id) ? Tx.statusSyncing.tr : _wsRepo.transportFor(id);
+  bool takenOver(String id) => _wsRepo.takenOver(id);
   bool reconnecting(String id) =>
       _wsRepo.stateFor(id).value == ConnState.reconnecting;
   RxBool get relayConnected => _wsRepo.relayConnected;
@@ -113,6 +114,7 @@ class SettingsTabViewModel extends GetxController {
     connectingMachines.add(machine.machineId);
     try {
       final result = await _connectMachine(machine);
+      if (takenOver(machine.machineId)) return;
       if (result.sessionReady) {
         uiEffect.value = ShowToast(
           Tx.connectedTo(machine.hostname ?? Tx.settingsMachineFallback.tr),

@@ -87,8 +87,12 @@ are lost, a fresh session is required. The app does not replay ambiguous RPCs.
 One phone owns each machine session. An authorized new connection can replace
 the old one immediately after the relay verifies both tokens, the machine and
 the session signature. Automatic retries include the prior ephemeral public
-key in `replaces`. A different current owner causes a busy response. The old
-phone stops retrying until an explicit reconnect. The ephemeral value is for
+key in `replaces`. A different current owner causes a busy response. The relay sends
+`session-end` with reason `superseded` and the old client ephemeral key. The
+daemon also sends `muxagent-superseded` on an open DataChannel before closing.
+The phone cancels pending calls and retries, shows a takeover notice and
+persists the pause until an explicit reconnect in Settings. If both paths
+were down, the next retry against a newer owner returns busy and pauses too. The ephemeral value is for
 correlation only. Keep the public endpoint behind HTTPS/WSS, protect pairing
 links and revoke lost devices.
 

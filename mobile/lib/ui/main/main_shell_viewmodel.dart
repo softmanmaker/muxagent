@@ -48,6 +48,29 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   VoidCallback? _machinesListener;
   StreamSubscription<dynamic>? _network;
   StreamSubscription<String>? _loss;
+  StreamSubscription<String>? _takeovers;
+  final _unseenTakeovers = <String>{};
+
+  void _onTakeover(String id) {
+    _retries.remove(id)?.cancel();
+    _failures.remove(id);
+    _checking.remove(id);
+    _recovery.supersede(id, resetSession: false);
+    _eventRepo.notifications?.cancelRecovery(id);
+    _unseenTakeovers.add(id);
+    if (_foreground) _showTakeovers();
+  }
+
+  void _showTakeovers() {
+    if (_unseenTakeovers.isEmpty) return;
+    final names = _unseenTakeovers
+        .where(_wsRepo.takenOver)
+        .map(machineDisplayName)
+        .join(', ');
+    _unseenTakeovers.clear();
+    if (names.isNotEmpty) AppToast.show('$names  ${Tx.sessionTakenOver.tr}');
+  }
+
   StreamSubscription<String>? _gaps;
   Timer? _health;
   final _retries = <String, Timer>{};
@@ -211,6 +234,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _subscribeToMachineCatalog();
     unawaited(_loadMachines());
     _subscribeToMachineStatus();
+    _takeovers = _wsRepo.takeovers.listen(_onTakeover);
     _loss = _wsRepo.reconnects.listen(
       (id) => _restart(id, resetSession: false),
     );
@@ -300,6 +324,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _health?.cancel();
     _network?.cancel();
     _loss?.cancel();
+    _takeovers?.cancel();
     _gaps?.cancel();
     for (final timer in _retries.values) {
       timer.cancel();
@@ -316,6 +341,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _foreground = true;
+      _showTakeovers();
       _startHealth();
       unawaited(_sampleInterfaces());
       if (_changedInBackground) {

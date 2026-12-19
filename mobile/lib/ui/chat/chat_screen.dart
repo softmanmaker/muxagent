@@ -980,7 +980,9 @@ class ChatScreen extends GetView<ChatViewModel> {
     final IconData icon = isDisconnected
         ? LucideIcons.wifiOff
         : LucideIcons.loader;
-    final String label = isDisconnected
+    final String label = controller.takenOver
+        ? Tx.sessionTakenOver.tr
+        : isDisconnected
         ? Tx.commonConnectionLost.tr
         : Tx.commonReconnecting.tr;
 
@@ -997,12 +999,14 @@ class ChatScreen extends GetView<ChatViewModel> {
           children: [
             Icon(icon, size: 14, color: color),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: AppTypography.sans(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: color,
+            Flexible(
+              child: Text(
+                label,
+                style: AppTypography.sans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: color,
+                ),
               ),
             ),
           ],

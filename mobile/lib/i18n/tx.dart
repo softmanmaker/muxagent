@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 
 class Tx {
+  static const sessionTakenOver = 'status.taken_over';
   static const statusSyncing = 'status.syncing';
   static const notificationUnavailable = 'notification.unavailable';
   static const commonCancel = 'common.cancel';
