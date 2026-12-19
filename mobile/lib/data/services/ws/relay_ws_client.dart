@@ -79,6 +79,15 @@ class RelayWsClient {
 
   void replace(String id, {bool explicit = false}) {
     _forget(id, StateError('session superseded'));
+    if (explicit && _connectFuture != null && !relayConnected.value) {
+      _socketEpoch++;
+      _connectFuture = null;
+      final waiter = _registeredCompleter;
+      _registeredCompleter = null;
+      if (waiter != null && !waiter.isCompleted)
+        waiter.completeError(StateError('connection superseded'));
+      unawaited(_ws.close());
+    }
     if (explicit) {
       _yielded.remove(id);
       _previousKeys.remove(id);
@@ -112,13 +121,13 @@ class RelayWsClient {
     final session = _sessions.getSession(id);
     if (session == null) return false;
     try {
-      final response = await callRpc(
+      await callRpc(
         machineId: id,
         method: 'echo',
         params: {if (sync != null) 'syncing': sync},
       );
-      return response.error == null &&
-          identical(session, _sessions.getSession(id));
+      // A capacity error is still an authenticated response from this session.
+      return identical(session, _sessions.getSession(id));
     } catch (_) {
       return false;
     }
@@ -248,7 +257,8 @@ class RelayWsClient {
     }
 
     if (_ws.isConnected && !relayConnected.value) {
-      await resetConnection(reason: 'stale relay registration');
+      await _ws.close();
+      check();
     }
 
     if (_ws.isConnected) {
@@ -361,6 +371,7 @@ class RelayWsClient {
     final previous = _previousKeys[id];
     if (previous != null) init['replaces'] = previous;
     _ws.sendJson(init);
+    _previousKeys[id] = clientEphemeralPubB64;
     await sessionCompleter.future;
     debugPrint('[WS] session established for ${machine.machineId}');
   }
@@ -426,10 +437,9 @@ class RelayWsClient {
       msgId,
       timeout: timeout,
     );
-    // Invalidation can finish the RPC while native transport is sending.
-    completer.future.ignore();
-    try {
-      await _sendEncrypted(
+    // Complete on invalidation even if the native channel is backpressured.
+    unawaited(
+      _sendEncrypted(
         WsEncryptedMessage(
           type: WsMessageType.rpc.value,
           machineId: machineId,
@@ -439,15 +449,10 @@ class RelayWsClient {
         ),
         session,
         relayOnly: method == directOfferMethod,
-      );
-    } catch (e) {
-      _sessions.failPendingRpc(machineId, msgId, e);
-      if (method != directOfferMethod &&
-          identical(session, _sessions.getSession(machineId))) {
-        await _handleMachineTransportFailure(machineId, e);
-      }
-      rethrow;
-    }
+      ).catchError((Object error) {
+        _sessions.failPendingRpc(machineId, msgId, error);
+      }),
+    );
     try {
       if (method == directOfferMethod) {
         return await completer.future.timeout(
@@ -463,7 +468,11 @@ class RelayWsClient {
     } catch (e) {
       if (method != directOfferMethod &&
           identical(session, _sessions.getSession(machineId))) {
-        await _handleMachineTransportFailure(machineId, e);
+        await _handleMachineTransportFailure(
+          machineId,
+          e,
+          probe: method == 'echo',
+        );
       }
       rethrow;
     }
@@ -981,8 +990,20 @@ class RelayWsClient {
 
   Future<void> _handleMachineTransportFailure(
     String machineId,
-    Object error,
-  ) async {
+    Object error, {
+    bool probe = false,
+  }) async {
+    if (probe &&
+        error.toString() == 'rpc timeout' &&
+        paths[machineId] == 'Relay' &&
+        _connectedRelayHttpUrl != null) {
+      final url = _connectedRelayHttpUrl!;
+      _socketEpoch++;
+      _connectFuture = null;
+      unawaited(_ws.close());
+      _relayLost(error, url);
+      return;
+    }
     if (_isRelayTransportFailure(error) && !_ws.isConnected) {
       final url = _connectedRelayHttpUrl;
       if (url != null) _relayLost(error, url);

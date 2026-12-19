@@ -82,6 +82,22 @@ per machine.
 Direct envelopes use ordered fragments for large messages. If both paths
 are lost, a fresh session is required. The app does not replay ambiguous RPCs.
 
+### Reconnection and ownership
+
+One phone owns each machine session. An authorized new connection can replace
+the old one immediately after the relay verifies both tokens, the machine and
+the session signature. Automatic retries include the prior ephemeral public
+key in `replaces`. A different current owner causes a busy response. The old
+phone stops retrying until an explicit reconnect. The ephemeral value is for
+correlation only. Keep the public endpoint behind HTTPS/WSS, protect pairing
+links and revoke lost devices.
+
+Foreground clients check the encrypted path on resume and every 12 seconds,
+with a 4-second probe timeout and a 90-second general RPC timeout. Reconnects
+start immediately. Failed attempts back off up to 30 seconds. The mobile app
+retries direct negotiation after falling back to Relay. The daemon reports
+the phone state alongside the transport in `muxagent daemon status`.
+
 ### Notification delivery
 
 Approval requests, completions and failures receive a UUID before entering the

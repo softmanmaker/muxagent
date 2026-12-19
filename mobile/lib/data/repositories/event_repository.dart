@@ -136,6 +136,9 @@ class EventRepository {
   Stream<String> get gaps => _holes.stream;
   final _held = <String, Map<int, AgentEvent>>{};
   final _opening = <String>{};
+  final _overflow = <String>{};
+  bool needsReplay(String id) =>
+      _held[id]?.isNotEmpty == true || _overflow.contains(id);
   void beginRecovery(String id) {
     _opening.add(id);
   }
@@ -160,7 +163,11 @@ class EventRepository {
     final id = event.machineId;
     final pending = _held.putIfAbsent(id, () => {});
     final first = pending.isEmpty;
-    if (pending.length < 512) pending[event.seq] = event;
+    if (pending.length < 512) {
+      pending[event.seq] = event;
+    } else {
+      _overflow.add(id);
+    }
     if (first && !_opening.contains(id) && !_holes.isClosed) _holes.add(id);
   }
 
@@ -174,7 +181,7 @@ class EventRepository {
     _trackLiveReplayCursor(event);
     _processEvent(event);
     final pending = _held[id];
-    if (pending == null) return;
+    if (pending == null || cursor == null) return;
     pending.removeWhere((seq, _) => seq <= lastSeqFor(id));
     while (pending.isNotEmpty) {
       final next = pending.remove(lastSeqFor(id) + 1);
@@ -802,6 +809,7 @@ class EventRepository {
     var streamEpoch = cursor?.streamEpoch;
     final fence = _ResyncFenceState();
     _opening.remove(machineId);
+    _overflow.remove(machineId);
     fence.bufferedEvents.addAll(
       _held.remove(machineId)?.values ?? const <AgentEvent>[],
     );

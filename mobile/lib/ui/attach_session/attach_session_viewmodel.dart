@@ -425,7 +425,7 @@ class AttachSessionViewModel extends GetxController {
     PairedMachine machine,
     Object reason,
   ) async {
-    await _wsRepo.resetConnection(reason: reason);
+    _wsRepo.replace(machine.machineId);
     await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
     await _wsRepo.startSession(machine: machine);
     selectedMachine.value = machine;

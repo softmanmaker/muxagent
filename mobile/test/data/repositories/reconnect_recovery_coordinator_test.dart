@@ -326,13 +326,14 @@ void main() {
       }
       final rejected = expectLater(old, throwsStateError);
       coordinator.supersede('machine-1');
+      await rejected.timeout(const Duration(seconds: 1));
       eventRepo.resyncBlocker = null;
       final fresh = await coordinator
           .recoverMachine('machine-1')
           .timeout(const Duration(seconds: 2));
       expect(fresh.sessionReady, isTrue);
       blocker.complete();
-      await rejected;
+      await Future<void>.delayed(Duration.zero);
       expect(eventRepo.callOrder.where((s) => s == 'approvals'), hasLength(1));
     });
 

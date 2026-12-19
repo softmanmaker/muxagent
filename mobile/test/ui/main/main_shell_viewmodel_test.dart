@@ -107,8 +107,14 @@ void main() {
     late EventRepository eventRepo;
     late FakePairedMachineRepository machineRepo;
     late MainShellViewModel viewModel;
+    late bool closed;
+    void closeShell() {
+      if (!closed) viewModel.onClose();
+      closed = true;
+    }
 
     setUp(() {
+      closed = false;
       wsRepo = _FakeWsSessionRepository(initialActiveIds: {'machine-1'});
       eventRepo = EventRepository(wsRepo: wsRepo);
       machineRepo = FakePairedMachineRepository([_buildMachine('machine-1')]);
@@ -126,7 +132,7 @@ void main() {
     });
 
     tearDown(() {
-      viewModel.onClose();
+      closeShell();
       eventRepo.dispose();
       machineRepo.dispose();
       wsRepo.dispose();
@@ -139,6 +145,7 @@ void main() {
         await tester.pump();
 
         expect(viewModel.isMachineConnected('machine-1'), isTrue);
+        closeShell();
       },
     );
 
@@ -153,6 +160,7 @@ void main() {
 
         expect(viewModel.isMachineConnected('machine-1'), isFalse);
         expect(viewModel.isMachineConnected('machine-2'), isTrue);
+        closeShell();
       },
     );
 

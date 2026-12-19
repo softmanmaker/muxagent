@@ -663,18 +663,10 @@ class NewSessionViewModel extends GetxController {
         useWorktree: useWorktree,
       );
     } on TimeoutException {
+      // The daemon may already have created a worktree. Reconnect without
+      // sending the same mutation twice.
       await _recoverRelaySession(machine, 'session.create timeout');
-      try {
-        return await _callCreateSession(
-          machineId: machine.machineId,
-          cwd: cwd,
-          runtime: runtime,
-          permissionMode: permissionMode,
-          useWorktree: useWorktree,
-        );
-      } on TimeoutException {
-        throw Exception(Tx.newSessionCreateStale.tr);
-      }
+      throw Exception(Tx.newSessionCreateStale.tr);
     }
   }
 
@@ -739,7 +731,7 @@ class NewSessionViewModel extends GetxController {
     PairedMachine machine,
     Object reason,
   ) async {
-    await _wsRepo.resetConnection(reason: reason);
+    _wsRepo.replace(machine.machineId);
     await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
     await _wsRepo.startSession(machine: machine);
     selectedMachine.value = machine;

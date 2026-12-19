@@ -45,6 +45,7 @@ class ReconnectRecoveryCoordinator {
   final _notifications = StreamController<ReconnectRecoveryResult>.broadcast();
   // Join repeated recovery requests for the same machine onto one future.
   final Map<String, Future<ReconnectRecoveryResult>> _inflightByRequest = {};
+  final _running = <String, Completer<ReconnectRecoveryResult>>{};
   final _versions = <String, int>{};
   final _queues = <String, Future<void>>{};
   int version(String id) => _versions[id] ?? 0;
@@ -54,7 +55,11 @@ class ReconnectRecoveryCoordinator {
     _versions[id] = version(id) + 1;
     _queues.remove(id);
     for (final mode in TranscriptRecoveryMode.values) {
-      _inflightByRequest.remove(_requestKey(id, mode));
+      final key = _requestKey(id, mode);
+      _inflightByRequest.remove(key);
+      final waiter = _running.remove(key);
+      if (waiter != null && !waiter.isCompleted)
+        waiter.completeError(StateError('recovery superseded'));
     }
     _eventRepo.abandonRecovery(id);
     if (resetSession) _wsRepo.replace(id, explicit: explicit);
@@ -86,6 +91,8 @@ class ReconnectRecoveryCoordinator {
 
     final completer = Completer<ReconnectRecoveryResult>();
     final future = completer.future;
+    future.ignore();
+    _running[requestKey] = completer;
     _inflightByRequest[requestKey] = future;
 
     final attempt = version(machineId);
@@ -102,9 +109,9 @@ class ReconnectRecoveryCoordinator {
         );
         if (attempt == version(machineId) && !_notifications.isClosed)
           _notifications.add(outcome);
-        completer.complete(outcome);
+        if (!completer.isCompleted) completer.complete(outcome);
       } catch (e, st) {
-        completer.completeError(e, st);
+        if (!completer.isCompleted) completer.completeError(e, st);
       } finally {
         if (version(machineId) == attempt &&
             transcriptMode == TranscriptRecoveryMode.replayIfPossible) {
@@ -113,6 +120,7 @@ class ReconnectRecoveryCoordinator {
         }
         if (identical(_inflightByRequest[requestKey], future)) {
           _inflightByRequest.remove(requestKey);
+          _running.remove(requestKey);
         }
       }
     });

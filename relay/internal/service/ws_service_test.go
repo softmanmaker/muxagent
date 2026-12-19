@@ -791,6 +791,15 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 	readJSON(t, nextPhone, &registeredMessage{})
 	initReceived.Force = true
 	initReceived.ClientEphemeralPub = "new-client-key"
+	// Force does not bypass signature checks. The first owner stays active.
+	require.NoError(t, nextPhone.WriteJSON(initReceived))
+	var denied errorMessage
+	readJSON(t, nextPhone, &denied)
+	require.Equal(t, ErrInvalidSessionInit.Error(), denied.Error)
+	require.NoError(t, clientConn.WriteJSON(encryptedMessage{Type: WSTypeRPC, MachineID: machineID.String(), MsgID: "still-owner", Nonce: "n", Ciphertext: "c"}))
+	var stillOwned encryptedMessage
+	readJSON(t, machineConn, &stillOwned)
+	require.Equal(t, "still-owner", stillOwned.MsgID)
 	initReceived.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(masterSignPriv, []byte(crypto.BuildSessionInitMessage(machineID.String(), initReceived.ClientEphemeralPub))))
 	require.NoError(t, nextPhone.WriteJSON(initReceived))
 	var end sessionEndMessage

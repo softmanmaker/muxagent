@@ -53,6 +53,9 @@ jobs:
 
       - name: Run CLI tests
         working-directory: cli
+        env:
+          GOMEMLIMIT: 2GiB
+          GOMAXPROCS: '2'
         run: go test -p 1 -short ./...
 
   mobile:

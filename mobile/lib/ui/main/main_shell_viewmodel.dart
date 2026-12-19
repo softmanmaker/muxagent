@@ -109,6 +109,13 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     }
     _lastSwitch = DateTime.now();
     _changedInBackground = false;
+    if (_route == 'offline') {
+      // A LAN without Internet may still have a healthy DataChannel.
+      for (final m in machines) {
+        unawaited(_check(m.machineId, resume: true));
+      }
+      return;
+    }
     _wsRepo.networkChanged();
     for (final m in machines) {
       _restart(m.machineId, resetSession: false);
@@ -147,7 +154,8 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     try {
       final result = await _recovery.recoverMachine(id);
       if (epoch != _recovery.version(id) || isClosed) return;
-      if (result.sessionReady &&
+      if (!_eventRepo.needsReplay(id) &&
+          result.sessionReady &&
           result.resyncOutcome != ResyncOutcome.failed &&
           result.metadata == MetadataRecoveryState.complete) {
         _failures.remove(id);
@@ -180,7 +188,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
         _restart(id);
         return;
       }
-      if (resume) await _recover(id);
+      if (resume || _eventRepo.needsReplay(id)) await _recover(id);
     } finally {
       if (_checking[id] == epoch) _checking.remove(id);
     }
