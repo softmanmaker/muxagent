@@ -99,6 +99,12 @@ class EventEnvelopeParser {
       EventType.approvalReplied => ApprovalEventMapper.mapEnvelope(
         ApprovalEventEnvelopeDto.fromJson(payload),
         machineId,
+        notificationId: payload['notificationId'] is String
+            ? payload['notificationId'] as String
+            : null,
+        notificationRef: payload['notificationRef'] is String
+            ? payload['notificationRef'] as String
+            : null,
       ),
       EventType.toolStarted ||
       EventType.toolUpdated ||
@@ -123,10 +129,22 @@ class EventEnvelopeParser {
       EventType.runFailed => LifecycleEventMapper.mapRunFailedEnvelope(
         RunFailedEventEnvelopeDto.fromJson(payload),
         machineId,
+        notificationId: payload['notificationId'] is String
+            ? payload['notificationId'] as String
+            : null,
+        notificationRef: payload['notificationRef'] is String
+            ? payload['notificationRef'] as String
+            : null,
       ),
       EventType.runFinished => RunEventMapper.mapRunFinishedEnvelope(
         RunFinishedEventEnvelopeDto.fromJson(payload),
         machineId,
+        notificationId: payload['notificationId'] is String
+            ? payload['notificationId'] as String
+            : null,
+        notificationRef: payload['notificationRef'] is String
+            ? payload['notificationRef'] as String
+            : null,
       ),
       EventType.usageUpdate => UsageEventMapper.mapEnvelope(
         UsageEventEnvelopeDto.fromJson(payload),

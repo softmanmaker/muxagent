@@ -10,7 +10,10 @@ import (
 )
 
 type EventHint struct {
-	Event string
+	MachineID   string
+	Nonce       string
+	EncryptedID string
+	Event       string
 }
 
 type PushService interface {
@@ -56,9 +59,7 @@ func (s *pushServiceImpl) SendPushForHint(ctx context.Context, masterID uuid.UUI
 				Title: title,
 				Body:  body,
 			},
-			Data: map[string]string{
-				"event": hint.Event,
-			},
+			Data: hint.pushData(),
 		}
 		if _, err := s.fcm.Send(ctx, msg); err != nil {
 			if messaging.IsUnregistered(err) {
@@ -85,4 +86,11 @@ func pushContentForEvent(event string) (title, body string) {
 	default:
 		return "Agent Update", "Your agent has an update"
 	}
+}
+
+func (h EventHint) pushData() map[string]string {
+	if h.EncryptedID != "" {
+		return map[string]string{"machine_id": h.MachineID, "nonce": h.Nonce, "encrypted_id": h.EncryptedID}
+	}
+	return map[string]string{"event": h.Event} // legacy senders
 }

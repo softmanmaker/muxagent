@@ -27,6 +27,13 @@ type localAgentChatTransportStats struct {
 	LastRelayError     string
 }
 
+func (t *localAgentChatTransport) SealNotification(id string) string {
+	if sealer, ok := t.relay.(agentchat.NotificationSealer); ok {
+		return sealer.SealNotification(id)
+	}
+	return ""
+}
+
 func (t *localAgentChatTransport) DeliverEvent(event appwire.Event) error {
 	localAvailable := t != nil && t.local != nil
 	if localAvailable {

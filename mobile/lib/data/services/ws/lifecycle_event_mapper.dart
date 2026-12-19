@@ -44,11 +44,15 @@ class LifecycleEventMapper {
 
   static AgentEvent mapRunFailedEnvelope(
     RunFailedEventEnvelopeDto dto,
-    String machineId,
-  ) {
+    String machineId, {
+    String? notificationId,
+    String? notificationRef,
+  }) {
     final app = dto.runFailed.app;
 
     return AgentEvent(
+      notificationId: notificationId,
+      notificationRef: notificationRef,
       type: EventType.fromValue(dto.type),
       sessionId: dto.sessionId,
       seq: dto.seq,

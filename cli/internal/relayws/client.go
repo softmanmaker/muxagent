@@ -51,10 +51,12 @@ type Client struct {
 	// acquire writeMu before stateMu. Write helpers use the same ordering, then
 	// release stateMu before the websocket write so readers are not blocked on
 	// network I/O.
-	stateMu   sync.RWMutex
-	conn      *websocket.Conn
-	connEpoch uint64
-	writeMu   sync.Mutex
+	stateMu       sync.RWMutex
+	conn          *websocket.Conn
+	connEpoch     uint64
+	writeMu       sync.Mutex
+	relayWriteMu  sync.Mutex
+	notifications *notificationDispatcher
 
 	session       *Session // installed session used for inbound decrypt/rpc handling
 	activeSession *Session // outbound-eligible session after session-ack is written
@@ -276,6 +278,8 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 
 	defer c.relayLost(connEpoch)
+	stopNotify := c.startNotifications(conn)
+	defer stopNotify()
 	for {
 		select {
 		case <-ctx.Done():
@@ -576,7 +580,7 @@ func (c *Client) DeliverLiveEvent(event appwire.Event) error {
 }
 
 // deliverEvent encrypts an already-normalized app transport event and sends it
-// to the connected client via WS.
+// to the connected client over the selected transport.
 func (c *Client) deliverEvent(event appwire.Event, includeHints bool) error {
 	body, err := marshalEvent(event)
 	if err != nil {
@@ -598,11 +602,8 @@ func (c *Client) deliverEvent(event appwire.Event, includeHints bool) error {
 			Nonce:      nonce,
 			Ciphertext: ciphertext,
 		}
-		if includeHints {
-			switch event.Type {
-			case appwire.EventApprovalRequested, appwire.EventRunFailed, appwire.EventRunFinished:
-				msg.Hint = &EventHint{Event: string(event.Type)}
-			}
+		if includeHints && event.NotificationRef != "" {
+			c.enqueueNotification(session, event.NotificationID, event.NotificationRef)
 		}
 		return msg, nil
 	})
@@ -904,7 +905,7 @@ func (c *Client) writeSessionAckAndActivate(session *Session, ack SessionAckMess
 	if conn == nil {
 		return ErrRelayNotConnected
 	}
-	if err := writeJSONTo(conn, ack); err != nil {
+	if err := c.writeRelay(conn, ack); err != nil {
 		c.stateMu.Lock()
 		c.clearSessionLocked(session)
 		c.stateMu.Unlock()
@@ -971,15 +972,19 @@ func (c *Client) writeEncryptedForActiveSession(build func(session *Session) (En
 	}
 
 	if session.peer().path() != "" {
-		if session.peer().send(msg) {
-			return nil
+		if !session.peer().send(msg) {
+			return ErrNoActiveSession
 		}
-		return ErrNoActiveSession
+	} else {
+		if session.detached.Load() {
+			return ErrNoActiveSession
+		}
+		if err := c.writeRelay(conn, msg); err != nil {
+			return err
+		}
 	}
-	if session.detached.Load() {
-		return ErrNoActiveSession
-	}
-	return writeJSONTo(conn, msg)
+
+	return nil
 }
 
 func (c *Client) writeProtocolForEpoch(epoch uint64, v any) error {
@@ -996,7 +1001,7 @@ func (c *Client) writeProtocolForEpoch(epoch uint64, v any) error {
 	if conn == nil {
 		return ErrRelayNotConnected
 	}
-	return writeJSONTo(conn, v)
+	return c.writeRelay(conn, v)
 }
 
 func (c *Client) writeForSession(session *Session, msg EncryptedMessage, relayOnly bool) error {
@@ -1031,7 +1036,7 @@ func (c *Client) writeForSession(session *Session, msg EncryptedMessage, relayOn
 		return ErrStaleRelaySession
 	}
 
-	return writeJSONTo(conn, msg)
+	return c.writeRelay(conn, msg)
 }
 
 func (c *Client) closeConn(conn *websocket.Conn) error {

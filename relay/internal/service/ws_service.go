@@ -226,6 +226,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 	if n := s.cfg.MessagesPerMin; n > 0 {
 		messages = rate.NewLimiter(rate.Limit(float64(n)/60), min(400, n))
 	}
+	notifyLimiter := rate.NewLimiter(1, 10)
 	var registrationFrames int
 	defer func() {
 		switch role {
@@ -477,7 +478,6 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 				slog.String("machine_id", machineID.String()),
 				slog.String("master_id", pendingMachineMasterID.String()),
 			)
-			s.notifyMachineStatus(pendingMachineMasterID, machineID, pendingHostname, true)
 
 			pendingNonce = nil
 			pendingMachineID = uuid.Nil
@@ -571,6 +571,16 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 				}
 			}
 
+		case WSTypeNotify:
+			if role != WSRoleMachine || !notifyLimiter.Allow() {
+				continue
+			}
+			if hint, ok := parseEncryptedNotification(raw); ok {
+				if mc, registered := s.hub.GetMachine(machineID); registered && mc.conn == lc {
+					hint.MachineID = machineID.String()
+					s.dispatchPush(mc.MasterID, hint)
+				}
+			}
 		case WSTypeRPC, WSTypeResponse, WSTypeEvent:
 			switch role {
 			case WSRoleClient:
@@ -813,6 +823,35 @@ func (s *wsServiceImpl) tryPushNotification(raw json.RawMessage, machineID uuid.
 	if !ok {
 		return
 	}
+	s.dispatchPush(mc.MasterID, EventHint{Event: msg.Hint.Event})
+}
+
+// Notify is a control frame, never forwarded as a chat event. The payload is
+// a 36-byte UUID string plus a 16-byte authentication tag, with a 24-byte nonce.
+func parseEncryptedNotification(raw []byte) (EventHint, bool) {
+	var frame struct {
+		Type       WSType `json:"type"`
+		Nonce      string `json:"nonce"`
+		Ciphertext string `json:"ciphertext"`
+	}
+	if len(raw) > 256 || json.Unmarshal(raw, &frame) != nil || frame.Type != WSTypeNotify {
+		return EventHint{}, false
+	}
+	nonce, err := base64.StdEncoding.DecodeString(frame.Nonce)
+	if err != nil || len(nonce) != 24 {
+		return EventHint{}, false
+	}
+	data, err := base64.StdEncoding.DecodeString(frame.Ciphertext)
+	if err != nil || len(data) != 52 {
+		return EventHint{}, false
+	}
+	return EventHint{Nonce: frame.Nonce, EncryptedID: frame.Ciphertext}, true
+}
+
+func (s *wsServiceImpl) dispatchPush(masterID uuid.UUID, hint EventHint) {
+	if s.pushService == nil {
+		return
+	}
 	select {
 	case s.pushSlots <- struct{}{}:
 	default:
@@ -822,7 +861,7 @@ func (s *wsServiceImpl) tryPushNotification(raw json.RawMessage, machineID uuid.
 		defer func() { <-s.pushSlots }()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		s.pushService.SendPushForHint(ctx, mc.MasterID, EventHint{Event: msg.Hint.Event})
+		s.pushService.SendPushForHint(ctx, masterID, hint)
 	}()
 }
 

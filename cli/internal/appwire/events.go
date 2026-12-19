@@ -273,10 +273,12 @@ func (e *ConfigChangedEvent) UnmarshalJSON(data []byte) error {
 }
 
 type Event struct {
-	Type      EventType
-	SessionID string
-	Seq       uint64
-	At        time.Time
+	NotificationID  string
+	NotificationRef string
+	Type            EventType
+	SessionID       string
+	Seq             uint64
+	At              time.Time
 
 	MessagePart   *MessagePartEvent
 	Tool          *ToolEvent
@@ -443,24 +445,27 @@ func isValidResyncStatus(status ResyncStatus) bool {
 }
 
 type eventEnvelopeWire struct {
-	Type          EventType           `json:"type"`
-	SessionID     string              `json:"sessionId,omitempty"`
-	Seq           uint64              `json:"seq"`
-	At            time.Time           `json:"at"`
-	MessagePart   *MessagePartEvent   `json:"messagePart,omitempty"`
-	Tool          *ToolEvent          `json:"tool,omitempty"`
-	Approval      *ApprovalRequest    `json:"approval,omitempty"`
-	Plan          *PlanEvent          `json:"plan,omitempty"`
-	Usage         *UsageEvent         `json:"usage,omitempty"`
-	RunFinished   *RunFinishedEvent   `json:"runFinished,omitempty"`
-	RunFailed     *RunFailedEvent     `json:"runFailed,omitempty"`
-	SessionInfo   *SessionStatusEvent `json:"sessionStatus,omitempty"`
-	ModeChanged   *ModeChangedEvent   `json:"modeChanged,omitempty"`
-	ConfigChanged *ConfigChangedEvent `json:"configChanged,omitempty"`
+	NotificationID  string              `json:"notificationId,omitempty"`
+	NotificationRef string              `json:"notificationRef,omitempty"`
+	Type            EventType           `json:"type"`
+	SessionID       string              `json:"sessionId,omitempty"`
+	Seq             uint64              `json:"seq"`
+	At              time.Time           `json:"at"`
+	MessagePart     *MessagePartEvent   `json:"messagePart,omitempty"`
+	Tool            *ToolEvent          `json:"tool,omitempty"`
+	Approval        *ApprovalRequest    `json:"approval,omitempty"`
+	Plan            *PlanEvent          `json:"plan,omitempty"`
+	Usage           *UsageEvent         `json:"usage,omitempty"`
+	RunFinished     *RunFinishedEvent   `json:"runFinished,omitempty"`
+	RunFailed       *RunFailedEvent     `json:"runFailed,omitempty"`
+	SessionInfo     *SessionStatusEvent `json:"sessionStatus,omitempty"`
+	ModeChanged     *ModeChangedEvent   `json:"modeChanged,omitempty"`
+	ConfigChanged   *ConfigChangedEvent `json:"configChanged,omitempty"`
 }
 
 func (e Event) MarshalJSON() ([]byte, error) {
 	return json.Marshal(eventEnvelopeWire{
+		NotificationID: e.NotificationID, NotificationRef: e.NotificationRef,
 		Type:          e.Type,
 		SessionID:     e.SessionID,
 		Seq:           e.Seq,
@@ -485,6 +490,7 @@ func (e *Event) UnmarshalJSON(data []byte) error {
 	}
 
 	*e = Event{
+		NotificationID: wire.NotificationID, NotificationRef: wire.NotificationRef,
 		Type:          wire.Type,
 		SessionID:     wire.SessionID,
 		Seq:           wire.Seq,

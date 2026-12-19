@@ -6,11 +6,15 @@ import 'models/approval_event_models.dart';
 class ApprovalEventMapper {
   static AgentEvent mapEnvelope(
     ApprovalEventEnvelopeDto dto,
-    String machineId,
-  ) {
+    String machineId, {
+    String? notificationId,
+    String? notificationRef,
+  }) {
     final at = dto.at ?? DateTime.now();
 
     return AgentEvent(
+      notificationId: notificationId,
+      notificationRef: notificationRef,
       type: EventType.fromValue(dto.type),
       sessionId: dto.sessionId ?? dto.approval.acp?.sessionId,
       seq: dto.seq,

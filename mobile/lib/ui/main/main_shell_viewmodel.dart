@@ -77,8 +77,14 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
         await _wsRepo.resetConnection(reason: 'stale connection on resume');
       }
       for (final machine in machines) {
-        if (!_wsRepo.hasSession(machine.machineId)) {
-          await _connectMachineInBackground(machine);
+        // The OS may have suspended the direct channel without a socket close.
+        // Reconcile the replay cursor even when the connection still looks up.
+        try {
+          await _recovery.recoverMachine(machine.machineId);
+        } catch (error) {
+          debugPrint(
+            '[MainShell] resume recovery failed: ${error.runtimeType}',
+          );
         }
       }
     } finally {

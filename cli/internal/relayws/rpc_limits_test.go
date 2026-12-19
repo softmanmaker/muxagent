@@ -33,7 +33,7 @@ func TestRPCBudgetSharedAcrossTransports(t *testing.T) {
 	require.False(t, ok)
 }
 
-func TestRelayLossClosesDirectSession(t *testing.T) {
+func TestRelayLossClosesSessionWithoutReadyPeer(t *testing.T) {
 	socket, relay, cleanup := newWSPair(t)
 	defer cleanup()
 	session := newSession("machine", [32]byte{}, 1)

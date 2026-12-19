@@ -7,9 +7,11 @@ import '../../repositories/paired_machine_repository.dart';
 import '../api/relay_service.dart';
 import '../local/crypto_service.dart';
 import '../ws/token_service.dart';
+import 'notification_inbox.dart';
 
 class PushNotificationService {
   final bool _enabled;
+  final NotificationInbox? notifications;
   final RelayService _relay;
   final TokenService _tokens;
   final CryptoService _crypto;
@@ -21,6 +23,7 @@ class PushNotificationService {
   Future<bool>? _activeRegistrationFuture;
 
   PushNotificationService({
+    this.notifications,
     required bool enabled,
     required RelayService relay,
     required TokenService tokens,
@@ -67,6 +70,7 @@ class PushNotificationService {
       });
 
       FirebaseMessaging.onMessage.listen((message) async {
+        notifications?.push(message.data);
         debugPrint(
           '[Push] Foreground message received event=${message.data['event'] ?? 'unknown'} title=${message.notification?.title ?? ''}',
         );
@@ -147,6 +151,7 @@ class PushNotificationService {
 
   Future<void> _handleNotificationOpen(RemoteMessage? message) async {
     if (message == null) return;
+    notifications?.push(message.data);
   }
 
   Future<void> _registerTokenWithAllRelays(

@@ -248,6 +248,11 @@ class RelayWsClient {
     debugPrint('[WS] session established for ${machine.machineId}');
   }
 
+  Future<void> acknowledgeNotification(String machineId, String id) async {
+    final peer = _directPeers[machineId];
+    if (peer != null && peer.active) await peer.send('muxagent-received:$id');
+  }
+
   Future<void> endSession(String machineId) async {
     final peer = _directPeers[machineId];
     if (peer != null && peer.active) {
@@ -311,6 +316,16 @@ class RelayWsClient {
       rethrow;
     }
     try {
+      if (method == directOfferMethod) {
+        return await completer.future.timeout(
+          const Duration(seconds: 12),
+          onTimeout: () {
+            final error = TimeoutException('direct signaling timed out');
+            _sessions.failPendingRpc(machineId, msgId, error);
+            throw error;
+          },
+        );
+      }
       return await completer.future;
     } catch (e) {
       if (method != directOfferMethod) {

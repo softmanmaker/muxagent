@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LaLanMo/muxagent/cli/internal/appwire"
+	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -95,6 +97,46 @@ func exerciseDirectPeer(t *testing.T, endSession bool) {
 		t.Fatal("machine did not receive direct request")
 	}
 
+	// A successful SCTP write is not a foreground receipt. Send two events,
+	// acknowledge only the first one and inspect what actually reached WSS.
+	machine.eventBuf = NewEventBuffer(8)
+	stop := machine.startNotifications(machineSocket)
+	defer stop()
+	ids := []string{}
+	for i := 0; i < 2; i++ {
+		require.NoError(t, machine.SendEvent(appwire.Event{
+			Type: appwire.EventRunFailed, SessionID: "private-session", At: time.Now(),
+			RunFailed: &appwire.RunFailedEvent{App: appwire.RunFailedEventApp{Error: appwire.SessionError{Code: "test", Message: "private error"}}},
+		}))
+		select {
+		case raw := <-clientFrames:
+			var event EncryptedMessage
+			require.NoError(t, json.Unmarshal([]byte(raw), &event))
+			plain := decryptResponse(t, session, event)
+			id := plain["notificationId"].(string)
+			_, err := uuid.Parse(id)
+			require.NoError(t, err)
+			ids = append(ids, id)
+			if i == 0 {
+				machine.acknowledgeNotification(session, id)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing notification event on peer")
+		}
+	}
+	require.NotEqual(t, ids[0], ids[1])
+	require.NoError(t, relaySocket.SetReadDeadline(time.Now().Add(5*time.Second)))
+	var notice map[string]string
+	require.NoError(t, relaySocket.ReadJSON(&notice))
+	require.Len(t, notice, 3)
+	require.Equal(t, "notify", notice["type"])
+	plaintext, err := session.decrypt("notify", "", notice["nonce"], notice["ciphertext"])
+	require.NoError(t, err)
+	require.Equal(t, ids[1], string(plaintext))
+	replay := machine.eventBuf.ReplaySince(machine.eventBuf.StreamEpoch(), 0)
+	require.Len(t, replay.Events, 2)
+	require.Equal(t, ids[1], replay.Events[1].NotificationID)
+	require.Equal(t, notice["nonce"]+"."+notice["ciphertext"], replay.Events[1].NotificationRef)
 	if endSession {
 		machine.relayLost(1)
 		require.True(t, session.detached.Load())

@@ -748,6 +748,19 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 	}))
 	readJSON(t, clientConn, &sessionAckMessage{})
 
+	// Control frames only trigger a generic push. The phone's next
+	// WebSocket frame below must still be the legacy event, never the notice.
+	nonce := base64.StdEncoding.EncodeToString(make([]byte, 24))
+	encrypted := base64.StdEncoding.EncodeToString(make([]byte, 52))
+	require.NoError(t, machineConn.WriteJSON(map[string]string{"type": "notify", "nonce": nonce, "ciphertext": encrypted}))
+	select {
+	case call := <-pushSvc.calls:
+		require.Equal(t, masterID, call.masterID)
+		require.Empty(t, call.hint.Event)
+		require.Equal(t, map[string]string{"nonce": nonce, "machine_id": machineID.String(), "encrypted_id": encrypted}, call.hint.pushData())
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing generic notification")
+	}
 	eventMsg := encryptedMessage{
 		Type:       WSTypeEvent,
 		MachineID:  machineID.String(),

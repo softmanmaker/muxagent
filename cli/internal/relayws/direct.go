@@ -1,6 +1,7 @@
 package relayws
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -288,6 +289,11 @@ func (c *Client) answerDirectOffer(session *Session, params json.RawMessage) (an
 		}
 		if !bandwidth.AllowN(time.Now(), len(message.Data)) {
 			peer.close()
+			return
+		}
+		const ackPrefix = "muxagent-received:"
+		if message.IsString && len(message.Data) == len(ackPrefix)+36 && bytes.HasPrefix(message.Data, []byte(ackPrefix)) {
+			c.acknowledgeNotification(session, string(message.Data[len(ackPrefix):]))
 			return
 		}
 		if message.IsString && string(message.Data) == "muxagent-end" {

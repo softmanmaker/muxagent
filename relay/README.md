@@ -79,10 +79,26 @@ WebRTC. Run `muxagent daemon status` on the computer, or check the machine
 list and chat header on the phone. The CLI currently hosts one phone session
 per machine.
 
-Direct envelopes use ordered fragments for large messages. While direct,
-notification hints stay on the peer connection, so relay-based push delivery
-is unavailable for these events. If both paths are lost, a fresh session is
-required. The application does not automatically replay an ambiguous RPC.
+Direct envelopes use ordered fragments for large messages. If both paths
+are lost, a fresh session is required. The app does not replay ambiguous RPCs.
+
+### Notification delivery
+
+Approval requests, completions and failures receive a UUID before entering the
+event buffer. The encrypted event contains the UUID and its opaque encrypted
+reference. Replay preserves both. Only the reference (nonce and encrypted UUID)
+travels on the separate `notify` control frame. The machine socket supplies
+routing identity. The relay can infer timing but receives no event type or body
+from that frame. A Relay-only session still needs the encrypted business event
+for delivery.
+
+A foreground phone acknowledges processed direct events over the DataChannel.
+After 1.5 seconds without that receipt the CLI attempts a generic push via the
+relay. Offline or overloaded queues drop notices without blocking direct traffic.
+The phone matches the opaque reference even across session key changes, waits
+two seconds for late content, then requests ordinary replay if still missing.
+Resume also reconciles missed events. Replay is bounded by the daemon buffer.
+Push requires a configured Firebase project on both ends.
 
 | Setting under `rate_limit` | Default | Scope |
 | --- | ---: | --- |

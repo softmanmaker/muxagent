@@ -1,4 +1,6 @@
 import 'package:get/get.dart';
+import 'package:flutter/widgets.dart';
+import '../data/services/push/notification_inbox.dart';
 
 import '../config/firebase.dart';
 import '../data/repositories/auth_repository.dart';
@@ -100,8 +102,17 @@ class InitialBinding extends Bindings {
       ),
       permanent: true,
     );
+    final notifications = NotificationInbox(
+      isForeground: () =>
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      acknowledge: Get.find<RelayWsClient>().acknowledgeNotification,
+      recover: (id) async {
+        await Get.find<ReconnectRecoveryCoordinator>().recoverMachine(id);
+      },
+    );
     Get.put<EventRepository>(
       EventRepository(
+        notifications: notifications,
         wsRepo: Get.find<WsSessionRepository>(),
         replayCursors: Get.find<ReplayCursorRepository>(),
         chatCacheRepo: Get.find<SessionChatCacheRepository>(),
@@ -119,6 +130,7 @@ class InitialBinding extends Bindings {
     );
     Get.put<PushNotificationService>(
       PushNotificationService(
+        notifications: notifications,
         enabled: FirebaseRuntimeConfig.enabled,
         relay: Get.find<RelayService>(),
         tokens: Get.find<TokenService>(),

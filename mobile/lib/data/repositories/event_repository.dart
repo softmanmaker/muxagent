@@ -17,6 +17,7 @@ import '../../domain/usage_info.dart';
 import '../local/session_database.dart';
 import '../services/local/session_config_snapshot_codec.dart';
 import '../services/ws/event_envelope_parser.dart';
+import '../services/push/notification_inbox.dart';
 import '../services/ws/models/ws_models.dart';
 import '../services/ws/rpc_result_mapper.dart';
 import '../services/ws/ws_types.dart';
@@ -84,6 +85,7 @@ bool eventAffectsTranscript(EventType? type) {
 
 class EventRepository {
   final WsSessionRepository _wsRepo;
+  final NotificationInbox? notifications;
   final ReplayCursorRepository _replayCursors;
   final SessionChatCacheRepository? _chatCacheRepo;
   final Duration _replayCursorPersistDebounce;
@@ -118,6 +120,7 @@ class EventRepository {
   bool _replayCursorDirty = false;
 
   EventRepository({
+    this.notifications,
     required WsSessionRepository wsRepo,
     ReplayCursorRepository? replayCursors,
     SessionChatCacheRepository? chatCacheRepo,
@@ -519,6 +522,7 @@ class EventRepository {
     _updateApprovals(event);
 
     _eventController.add(event);
+    notifications?.applied(event);
   }
 
   void _markTranscriptCacheStale(AgentEvent event) {

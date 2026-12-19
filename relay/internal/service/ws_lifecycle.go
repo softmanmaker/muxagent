@@ -70,10 +70,16 @@ func (s *wsServiceImpl) registerMachine(id, master uuid.UUID, hostname string, l
 		_ = previous.conn.Close()
 		s.endMachineSession(id, "replaced")
 	}
+	// Snapshot subscribers before acknowledging registration so a phone
+	// joining afterwards cannot receive a stale machine-online notification.
+	clients := s.hub.GetClientsByMasterID(master)
 	// Write the registration acknowledgement before any session-init can arrive.
 	if err := lc.WriteJSON(registeredMessage{Type: WSTypeRegistered, MachineID: id.String()}); err != nil {
 		s.hub.UnregisterMachineIfCurrent(id, lc)
 		return false
+	}
+	for _, cc := range clients {
+		_ = cc.conn.WriteJSON(machineStatusMessage{Type: WSTypeMachineOnline, MachineID: id.String(), Hostname: hostname})
 	}
 	return true
 }

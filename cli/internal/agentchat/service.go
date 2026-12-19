@@ -9,9 +9,14 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	"github.com/LaLanMo/muxagent/cli/internal/sessionattach"
 	"github.com/LaLanMo/muxagent/cli/internal/worktree"
+	"github.com/google/uuid"
 )
 
 var ErrEventTransportUnavailable = errors.New("event transport unavailable")
+
+// NotificationSealer makes an opaque reference before the event is buffered.
+// Direct delivery and subsequent replay must expose the same reference.
+type NotificationSealer interface{ SealNotification(id string) string }
 
 type EventTransport interface {
 	DeliverEvent(event appwire.Event) error
@@ -263,6 +268,15 @@ func (s *Service) SendEvent(event appwire.Event) error {
 	}
 	s.applyEventStatus(event)
 	event = NormalizeEventForTransport(event)
+	switch event.Type {
+	case appwire.EventApprovalRequested, appwire.EventRunFailed, appwire.EventRunFinished:
+		if event.NotificationID == "" {
+			event.NotificationID = uuid.NewString()
+			if sealer, ok := s.transport.(NotificationSealer); ok {
+				event.NotificationRef = sealer.SealNotification(event.NotificationID)
+			}
+		}
+	}
 	if s.eventBuf != nil {
 		event = s.eventBuf.Push(event)
 	}

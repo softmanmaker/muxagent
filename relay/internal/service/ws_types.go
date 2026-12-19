@@ -13,6 +13,7 @@ const (
 	WSTypeSessionEnd        WSType = "session-end"
 	WSTypeRPC               WSType = "rpc"
 	WSTypeResponse          WSType = "response"
+	WSTypeNotify            WSType = "notify"
 	WSTypeEvent             WSType = "event"
 	WSTypeError             WSType = "error"
 	WSTypeMachineOnline     WSType = "machine-online"

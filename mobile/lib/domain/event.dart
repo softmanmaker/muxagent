@@ -163,6 +163,8 @@ class SessionError {
 }
 
 class AgentEvent {
+  final String? notificationId;
+  final String? notificationRef;
   final EventType? type;
   final String? sessionId;
   final int seq;
@@ -181,6 +183,8 @@ class AgentEvent {
   final RunFinishedUpdate? runFinished;
 
   AgentEvent({
+    this.notificationId,
+    this.notificationRef,
     this.type,
     this.sessionId,
     this.seq = 0,
