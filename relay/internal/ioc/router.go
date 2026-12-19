@@ -2,6 +2,8 @@ package ioc
 
 import (
 	"fmt"
+	"log/slog"
+	"net/http"
 
 	"github.com/LaLanMo/muxagent/relay/internal/api"
 	"github.com/LaLanMo/muxagent/relay/internal/config"
@@ -25,7 +27,10 @@ func SetupRouter(
 	}
 
 	router := gin.New()
-	router.Use(gin.Recovery())
+	router.Use(gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+		slog.Error("request failed", "route", c.FullPath())
+		c.AbortWithStatus(http.StatusInternalServerError)
+	}))
 	router.Use(middleware.AccessLog())
 
 	rl := cfg.RateLimit.WithDefaults()
@@ -41,7 +46,15 @@ func SetupRouter(
 	wsUpgradeRL := middleware.NewIPRateLimiter(rl.WSUpgradePerIPPerMin)
 	healthHandler := api.NewHealthHandler(sqlDB.PingContext)
 
-	router.GET("/health", healthHandler.Handle)
+	router.GET("/health", readRL.Middleware(), healthHandler.Handle)
+
+	if cfg.PublicIngress() {
+		networks, err := cfg.TrustedProxyNetworks()
+		if err != nil {
+			return nil, err
+		}
+		router.Use(middleware.RequireHTTPSProxy(networks))
+	}
 
 	v1 := router.Group("/v1")
 	v1.Use(middleware.LimitRequestBody(cfg.HTTP.MaxJSONBodyBytes))

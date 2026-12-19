@@ -2,6 +2,7 @@ package service
 
 import (
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -19,18 +20,26 @@ type lockedConn struct {
 func (lc *lockedConn) WriteMessage(messageType int, data []byte) error {
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
-	return lc.conn.WriteMessage(messageType, data)
+	_ = lc.conn.SetWriteDeadline(time.Now().Add(writeWait))
+	err := lc.conn.WriteMessage(messageType, data)
+	if err != nil {
+		_ = lc.Close()
+	}
+	return err
 }
 
 func (lc *lockedConn) WriteJSON(v any) error {
 	lc.mu.Lock()
 	defer lc.mu.Unlock()
-	return lc.conn.WriteJSON(v)
+	_ = lc.conn.SetWriteDeadline(time.Now().Add(writeWait))
+	err := lc.conn.WriteJSON(v)
+	if err != nil {
+		_ = lc.Close()
+	}
+	return err
 }
 
 func (lc *lockedConn) Close() error {
-	lc.mu.Lock()
-	defer lc.mu.Unlock()
 	return lc.conn.Close()
 }
 
@@ -49,52 +58,96 @@ type machineConn struct {
 }
 
 type WSHub struct {
-	mu       sync.RWMutex
-	clients  map[uuid.UUID]*clientConn
-	machines map[uuid.UUID]*machineConn
+	// A revocation committed during token verification requires a fresh check.
+	revocations uint64
+	counts      map[uuid.UUID]int
+	keyCounts   map[string]int
+	mu          sync.RWMutex
+	clients     map[uuid.UUID]*clientConn
+	machines    map[uuid.UUID]*machineConn
 }
 
 func NewWSHub() *WSHub {
 	return &WSHub{
-		clients:  make(map[uuid.UUID]*clientConn),
-		machines: make(map[uuid.UUID]*machineConn),
+		counts:    make(map[uuid.UUID]int),
+		keyCounts: make(map[string]int),
+		clients:   make(map[uuid.UUID]*clientConn),
+		machines:  make(map[uuid.UUID]*machineConn),
 	}
 }
 
-func (h *WSHub) RegisterClient(id uuid.UUID, masterID uuid.UUID, fingerprint string, conn *lockedConn) {
+func (h *WSHub) RegisterClient(id uuid.UUID, masterID uuid.UUID, fingerprint string, conn *lockedConn, cfg WSServiceConfig, version uint64) bool {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if version != h.revocations || h.clients[id] != nil ||
+		(cfg.MaxConnsPerMaster > 0 && h.counts[masterID] >= cfg.MaxConnsPerMaster) ||
+		(cfg.MaxConnsPerKey > 0 && h.keyCounts[fingerprint] >= cfg.MaxConnsPerKey) {
+		return false
+	}
+	h.counts[masterID]++
+	h.keyCounts[fingerprint]++
 	h.clients[id] = &clientConn{
 		ID:                       id,
 		MasterID:                 masterID,
 		MasterSignKeyFingerprint: fingerprint,
 		conn:                     conn,
 	}
-	h.mu.Unlock()
+	return true
+}
+
+func (h *WSHub) release(masterID uuid.UUID) {
+	h.counts[masterID]--
+	if h.counts[masterID] <= 0 {
+		delete(h.counts, masterID)
+	}
 }
 
 func (h *WSHub) UnregisterClient(id uuid.UUID) {
 	h.mu.Lock()
-	delete(h.clients, id)
-	h.mu.Unlock()
+	defer h.mu.Unlock()
+	h.unregisterClientLocked(id)
 }
 
-func (h *WSHub) RegisterMachine(id uuid.UUID, masterID uuid.UUID, hostname string, conn *lockedConn) *machineConn {
+func (h *WSHub) unregisterClientLocked(id uuid.UUID) {
+	if c := h.clients[id]; c != nil {
+		fp := c.MasterSignKeyFingerprint
+		h.keyCounts[fp]--
+		if h.keyCounts[fp] == 0 {
+			delete(h.keyCounts, fp)
+		}
+		h.release(c.MasterID)
+		delete(h.clients, id)
+	}
+}
+
+func (h *WSHub) RegisterMachine(id uuid.UUID, masterID uuid.UUID, hostname string, conn *lockedConn, limit int) (*machineConn, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	previous := h.machines[id]
+	if previous == nil {
+		if limit > 0 && h.counts[masterID] >= limit {
+			return nil, false
+		}
+		h.counts[masterID]++
+	} else if previous.MasterID != masterID {
+		return nil, false
+	}
 	h.machines[id] = &machineConn{
 		ID:       id,
 		MasterID: masterID,
 		Hostname: hostname,
 		conn:     conn,
 	}
-	return previous
+	return previous, true
 }
 
 func (h *WSHub) UnregisterMachine(id uuid.UUID) {
 	h.mu.Lock()
-	delete(h.machines, id)
+	if m := h.machines[id]; m != nil {
+		h.release(m.MasterID)
+		delete(h.machines, id)
+	}
 	h.mu.Unlock()
 }
 
@@ -106,6 +159,7 @@ func (h *WSHub) UnregisterMachineIfCurrent(id uuid.UUID, conn *lockedConn) (*mac
 	if !ok || current.conn != conn {
 		return nil, false
 	}
+	h.release(current.MasterID)
 	delete(h.machines, id)
 	return current, true
 }
@@ -134,4 +188,26 @@ func (h *WSHub) GetClientsByMasterID(masterID uuid.UUID) []*clientConn {
 		}
 	}
 	return result
+}
+
+func (h *WSHub) revocationVersion() uint64 {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.revocations
+}
+
+func (h *WSHub) DisconnectKey(masterID uuid.UUID, fingerprint string) {
+	h.mu.Lock()
+	h.revocations++
+	var targets []*lockedConn
+	for _, c := range h.clients {
+		if c.MasterID == masterID && c.MasterSignKeyFingerprint == fingerprint {
+			h.unregisterClientLocked(c.ID)
+			targets = append(targets, c.conn)
+		}
+	}
+	h.mu.Unlock()
+	for _, conn := range targets {
+		_ = conn.Close()
+	}
 }

@@ -103,7 +103,8 @@ func newWSServer(t *testing.T, svc WSService) string {
 		if err != nil {
 			return
 		}
-		go svc.HandleConnection(context.Background(), conn)
+		defer conn.Close()
+		svc.HandleConnection(context.Background(), conn)
 	}))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")
@@ -799,7 +800,7 @@ func TestWSService_ForwardMachineEventPushesWithoutActiveSession(t *testing.T) {
 
 	wsSvc, ok := svc.(*wsServiceImpl)
 	require.True(t, ok)
-	err = wsSvc.forwardMachineMessage(raw, machineID)
+	err = wsSvc.forwardMachineMessage(raw, machineID, nil)
 	require.ErrorIs(t, err, ErrUnauthorizedSession)
 
 	select {
@@ -809,4 +810,52 @@ func TestWSService_ForwardMachineEventPushesWithoutActiveSession(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("expected push to be triggered without an active session")
 	}
+}
+
+func TestWSServiceMessageAndRegistrationLimits(t *testing.T) {
+	cfg := testWSServiceConfig()
+	cfg.MessagesPerMin = 1
+	svc := NewWSService(&machineRepoMock{}, &masterKeyRepoMock{}, &tokenServiceMock{}, NewWSHub(), NewSessionRegistry(), nil, cfg)
+	url := newWSServer(t, svc)
+	t.Run("message budget", func(t *testing.T) {
+		conn := dialWS(t, url)
+		require.NoError(t, conn.WriteJSON(wsEnvelope{Type: WSTypeRPC}))
+		readJSON(t, conn, &errorMessage{})
+		require.NoError(t, conn.WriteJSON(wsEnvelope{Type: WSTypeRPC}))
+		_, _, err := conn.ReadMessage()
+		require.True(t, websocket.IsCloseError(err, websocket.ClosePolicyViolation), "%v", err)
+	})
+	t.Run("registration size", func(t *testing.T) {
+		conn := dialWS(t, url)
+		require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+		require.NoError(t, conn.WriteJSON(registerMessage{Type: WSTypeRegister, Role: WSRoleClient, ConnectToken: strings.Repeat("x", 16*1024)}))
+		_, _, err := conn.ReadMessage()
+		require.True(t, websocket.IsCloseError(err, websocket.CloseMessageTooBig), "%v", err)
+	})
+}
+
+func TestDisconnectKeyOnlyClosesTarget(t *testing.T) {
+	master := uuid.New()
+	hub := NewWSHub()
+	tokens := &tokenServiceMock{verifyConnectFn: func(ctx context.Context, token string) (ConnectTokenClaims, error) {
+		return ConnectTokenClaims{MasterID: master, MasterSignKeyFingerprint: token}, nil
+	}}
+	svc := NewWSService(&machineRepoMock{}, &masterKeyRepoMock{}, tokens, hub, NewSessionRegistry(), nil, testWSServiceConfig())
+	url := newWSServer(t, svc)
+	connect := func(key string) *websocket.Conn {
+		conn := dialWS(t, url)
+		require.NoError(t, conn.WriteJSON(registerMessage{Type: WSTypeRegister, Role: WSRoleClient, ConnectToken: key}))
+		readJSON(t, conn, &registeredMessage{})
+		return conn
+	}
+	first, second := connect("first"), connect("second")
+	hub.DisconnectKey(master, "first")
+	_, _, err := first.ReadMessage()
+	var closed *websocket.CloseError
+	require.ErrorAs(t, err, &closed)
+	require.Len(t, hub.GetClientsByMasterID(master), 1)
+	require.NoError(t, second.WriteJSON(wsEnvelope{Type: WSTypeRegister}))
+	var reply errorMessage
+	readJSON(t, second, &reply)
+	require.Equal(t, "already registered", reply.Error)
 }

@@ -9,7 +9,7 @@
   },
   "relay": {
     "public_base_url": "http://127.0.0.1:8080",
-    "listen_addr": ":8080"
+    "listen_addr": "127.0.0.1:8080"
   },
   "firebase": {
     "credentials_file": ""
@@ -29,6 +29,9 @@
     "ws_upgrade_per_ip_per_min": 30,
     "max_ws_conns_per_ip": 50,
     "max_ws_conns_total": 5000,
+    "max_ws_conns_per_master": 64,
+    "max_ws_conns_per_key": 8,
+    "ws_messages_per_conn_per_min": 12000,
     "ws_inbound_bytes_per_conn_per_min": 52428800,
     "ws_register_timeout_sec": 10,
     "trusted_proxies": []

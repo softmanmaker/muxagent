@@ -20,7 +20,7 @@ func NewSessionRegistry() *SessionRegistry {
 	}
 }
 
-func (r *SessionRegistry) BeginSession(machineID uuid.UUID, clientID uuid.UUID, force bool) error {
+func (r *SessionRegistry) BeginSession(machineID uuid.UUID, clientID uuid.UUID, clientEphemeral string, force bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry, exists := r.machineToClient[machineID]
@@ -31,11 +31,11 @@ func (r *SessionRegistry) BeginSession(machineID uuid.UUID, clientID uuid.UUID, 
 			return ErrMachineBusy
 		}
 	}
-	r.machineToClient[machineID] = sessionEntry{clientID: clientID, state: sessionStatePending, createdAt: time.Now()}
+	r.machineToClient[machineID] = sessionEntry{clientID: clientID, clientEphemeral: clientEphemeral, state: sessionStatePending, createdAt: time.Now()}
 	return nil
 }
 
-func (r *SessionRegistry) ActivateSession(machineID uuid.UUID) error {
+func (r *SessionRegistry) ActivateSession(machineID uuid.UUID, clientEphemeral string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	entry, exists := r.machineToClient[machineID]
@@ -44,6 +44,11 @@ func (r *SessionRegistry) ActivateSession(machineID uuid.UUID) error {
 	}
 	if r.isExpired(entry) {
 		delete(r.machineToClient, machineID)
+		return ErrUnauthorizedSession
+	}
+	// Older CLIs omit this echo. Updated peers correlate the ACK with the
+	// pending handshake so a delayed ACK cannot activate its replacement.
+	if entry.state != sessionStatePending || (clientEphemeral != "" && entry.clientEphemeral != clientEphemeral) {
 		return ErrUnauthorizedSession
 	}
 	entry.state = sessionStateActive
@@ -57,25 +62,27 @@ func (r *SessionRegistry) EndSession(machineID uuid.UUID) {
 	r.mu.Unlock()
 }
 
-func (r *SessionRegistry) EndSessionsForClient(clientID uuid.UUID) {
-	r.mu.Lock()
-	for machineID, entry := range r.machineToClient {
+func (r *SessionRegistry) MachinesForClient(clientID uuid.UUID) []uuid.UUID {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []uuid.UUID
+	for id, entry := range r.machineToClient {
 		if entry.clientID == clientID {
-			delete(r.machineToClient, machineID)
+			ids = append(ids, id)
 		}
 	}
-	r.mu.Unlock()
+	return ids
 }
 
 func (r *SessionRegistry) GetSessionClient(machineID uuid.UUID) (uuid.UUID, bool) {
-	r.mu.RLock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	entry, ok := r.machineToClient[machineID]
-	r.mu.RUnlock()
 	if !ok {
 		return uuid.UUID{}, false
 	}
 	if r.isExpired(entry) {
-		r.EndSession(machineID)
+		delete(r.machineToClient, machineID)
 		return uuid.UUID{}, false
 	}
 	return entry.clientID, true
@@ -86,10 +93,6 @@ func (r *SessionRegistry) GetActiveSessionClient(machineID uuid.UUID) (uuid.UUID
 	entry, ok := r.machineToClient[machineID]
 	r.mu.RUnlock()
 	if !ok || entry.state != sessionStateActive {
-		return uuid.UUID{}, false
-	}
-	if r.isExpired(entry) {
-		r.EndSession(machineID)
 		return uuid.UUID{}, false
 	}
 	return entry.clientID, true
@@ -110,7 +113,8 @@ const (
 )
 
 type sessionEntry struct {
-	clientID  uuid.UUID
-	state     sessionState
-	createdAt time.Time
+	clientEphemeral string
+	clientID        uuid.UUID
+	state           sessionState
+	createdAt       time.Time
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/LaLanMo/muxagent/relay/internal/infra/crypto"
@@ -29,10 +30,15 @@ type WSService interface {
 
 type WSServiceConfig struct {
 	InboundBytesPerMin int64
+	MessagesPerMin     int
+	MaxConnsPerMaster  int
+	MaxConnsPerKey     int
 	RegisterTimeout    time.Duration
 }
 
 type wsServiceImpl struct {
+	lifecycle    [256]sync.Mutex
+	pushSlots    chan struct{}
 	machines     repository.MachineRepository
 	masterKeys   repository.MasterKeyRepository
 	tokenService TokenService
@@ -52,6 +58,7 @@ func NewWSService(
 	cfg WSServiceConfig,
 ) WSService {
 	return &wsServiceImpl{
+		pushSlots:    make(chan struct{}, 32),
 		machines:     machines,
 		masterKeys:   masterKeys,
 		tokenService: tokenService,
@@ -100,6 +107,7 @@ type sessionInitMessage struct {
 }
 
 type sessionAckMessage struct {
+	ClientEphemeralPub  string `json:"client_ephemeral_pub,omitempty"`
 	Type                WSType `json:"type"`
 	MachineID           string `json:"machine_id"`
 	MachineEphemeralPub string `json:"machine_ephemeral_pub"`
@@ -145,6 +153,7 @@ func (s *wsServiceImpl) logSessionRejected(ctx context.Context, reason string, a
 
 func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Conn) {
 	lc := &lockedConn{conn: conn}
+	conn.SetReadLimit(16 * 1024) // registration only
 
 	var role WSRole
 	var clientID uuid.UUID
@@ -212,28 +221,17 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 		bwLimiter = rate.NewLimiter(rate.Limit(float64(s.cfg.InboundBytesPerMin)/60), burst)
 	}
 
+	var messages *rate.Limiter
+	if n := s.cfg.MessagesPerMin; n > 0 {
+		messages = rate.NewLimiter(rate.Limit(float64(n)/60), min(400, n))
+	}
+	var registrationFrames int
 	defer func() {
 		switch role {
 		case WSRoleClient:
-			if clientID != uuid.Nil {
-				s.hub.UnregisterClient(clientID)
-				s.sessions.EndSessionsForClient(clientID)
-			}
+			s.disconnectClient(clientID)
 		case WSRoleMachine:
-			if machineID != uuid.Nil {
-				if mc, ok := s.hub.UnregisterMachineIfCurrent(machineID, lc); ok {
-					s.notifyMachineStatus(mc.MasterID, machineID, mc.Hostname, false)
-					if cID, ok := s.sessions.GetSessionClient(machineID); ok {
-						if cc, ok := s.hub.GetClient(cID); ok {
-							_ = cc.conn.WriteJSON(sessionEndMessage{
-								Type:      WSTypeSessionEnd,
-								MachineID: machineID.String(),
-							})
-						}
-					}
-					s.sessions.EndSession(machineID)
-				}
-			}
+			s.disconnectMachine(machineID, lc)
 		}
 	}()
 
@@ -243,6 +241,16 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 			return
 		}
 
+		if role == "" {
+			registrationFrames++
+			if registrationFrames > 8 {
+				return
+			}
+		}
+		if messages != nil && !messages.Allow() {
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "message limit exceeded"), time.Now().Add(writeWait))
+			return
+		}
 		// Bandwidth check: drop connection if sustained inbound rate exceeded.
 		if bwLimiter != nil && !bwLimiter.AllowN(time.Now(), len(raw)) {
 			_ = conn.WriteControl(websocket.CloseMessage,
@@ -363,7 +371,8 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 					}
 					continue
 				}
-				claims, err := s.tokenService.VerifyConnectToken(ctx, msg.ConnectToken)
+				clientID = uuid.New()
+				claims, err := s.registerClient(ctx, clientID, msg.ConnectToken, lc)
 				if err != nil {
 					s.logRegistrationRejected(ctx, err.Error())
 					if sendWSError(lc, err.Error()) != nil {
@@ -371,11 +380,12 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 					}
 					continue
 				}
-				clientID = uuid.New()
+				go s.watchRegistration(ctx, done, lc, claims.MasterID, uuid.Nil, claims.MasterSignKeyFingerprint)
 				role = WSRoleClient
+				conn.SetReadLimit(5 * 1024 * 1024)
 				clientClaims = claims
 				_ = conn.SetReadDeadline(heartbeatDeadline()) // registered: lift register timeout
-				s.hub.RegisterClient(clientID, claims.MasterID, claims.MasterSignKeyFingerprint, lc)
+
 				logging.Audit(
 					ctx,
 					slog.LevelInfo,
@@ -390,7 +400,6 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 					Type:     WSTypeRegistered,
 					MasterID: claims.MasterID.String(),
 				}); err != nil {
-					s.hub.UnregisterClient(clientID)
 					return
 				}
 			default:
@@ -400,7 +409,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 			}
 
 		case WSTypeChallengeResponse:
-			if pendingNonce == nil || pendingMachineID == uuid.Nil {
+			if role != "" || pendingNonce == nil || pendingMachineID == uuid.Nil {
 				if sendWSError(lc, "no pending challenge") != nil {
 					return
 				}
@@ -449,13 +458,15 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 				return
 			}
 
-			role = WSRoleMachine
-			machineID = pendingMachineID
-			_ = conn.SetReadDeadline(heartbeatDeadline()) // registered: lift register timeout
-			replaced := s.hub.RegisterMachine(machineID, pendingMachineMasterID, pendingHostname, lc)
-			if replaced != nil && replaced.conn != nil {
-				_ = replaced.conn.Close()
+			if !s.registerMachine(pendingMachineID, pendingMachineMasterID, pendingHostname, lc) {
+				_ = sendWSError(lc, "registration refused")
+				return
 			}
+			role = WSRoleMachine
+			conn.SetReadLimit(5 * 1024 * 1024)
+			machineID = pendingMachineID
+			_ = conn.SetReadDeadline(heartbeatDeadline())
+			go s.watchRegistration(ctx, done, lc, pendingMachineMasterID, machineID, "")
 			logging.Audit(
 				ctx,
 				slog.LevelInfo,
@@ -470,14 +481,6 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 			pendingNonce = nil
 			pendingMachineID = uuid.Nil
 			pendingMachineSignPub = nil
-			if err := lc.WriteJSON(registeredMessage{
-				Type:      WSTypeRegistered,
-				MachineID: machineID.String(),
-			}); err != nil {
-				s.hub.UnregisterMachineIfCurrent(machineID, lc)
-				return
-			}
-
 		case WSTypeSessionInit:
 			if role != WSRoleClient {
 				if sendWSError(lc, "client role required") != nil {
@@ -529,7 +532,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 				}
 				continue
 			}
-			if err := s.handleSessionAck(ctx, machineID, msg, raw); err != nil {
+			if err := s.handleSessionAck(ctx, machineID, lc, msg, raw); err != nil {
 				s.logSessionRejected(ctx, err.Error(), slog.String("machine_id", machineID.String()))
 				if sendWSError(lc, err.Error()) != nil {
 					return
@@ -576,7 +579,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 					}
 				}
 			case WSRoleMachine:
-				if err := s.forwardMachineMessage(raw, machineID); err != nil {
+				if err := s.forwardMachineMessage(raw, machineID, lc); err != nil {
 					if sendWSError(lc, err.Error()) != nil {
 						return
 					}
@@ -598,7 +601,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 }
 
 func (s *wsServiceImpl) handleSessionInit(ctx context.Context, clientID uuid.UUID, claims ConnectTokenClaims, msg sessionInitMessage, raw json.RawMessage) error {
-	if msg.MachineID == "" || msg.MachineToken == "" || msg.ClientEphemeralPub == "" || msg.Signature == "" {
+	if msg.MachineID == "" || msg.MachineToken == "" || len(msg.ClientEphemeralPub) > 128 || msg.ClientEphemeralPub == "" || msg.Signature == "" {
 		return ErrInvalidSessionInit
 	}
 	machineID, err := uuid.Parse(msg.MachineID)
@@ -629,7 +632,7 @@ func (s *wsServiceImpl) handleSessionInit(ctx context.Context, clientID uuid.UUI
 		return ErrUnauthorizedMachine
 	}
 	signerKey, err := s.masterKeys.FindByMasterAndFingerprint(ctx, claims.MasterID, tokenClaims.MasterSignKeyFingerprint)
-	if err != nil {
+	if err != nil || signerKey.RevokedAt != nil {
 		return ErrInvalidMachineToken
 	}
 	signedMsg := crypto.BuildSessionInitMessage(machineID.String(), msg.ClientEphemeralPub)
@@ -638,15 +641,28 @@ func (s *wsServiceImpl) handleSessionInit(ctx context.Context, clientID uuid.UUI
 		return ErrInvalidSessionInit
 	}
 
-	if err := s.sessions.BeginSession(machineID, clientID, msg.Force); err != nil {
-		return err
-	}
+	defer s.lockMachine(machineID)()
 	machineConn, ok := s.hub.GetMachine(machineID)
 	if !ok {
-		s.sessions.EndSession(machineID)
 		return ErrMachineNotConnected
 	}
-
+	if _, ok := s.hub.GetClient(clientID); !ok {
+		return ErrUnauthorizedSession
+	}
+	previous, existed := s.sessions.GetSessionClient(machineID)
+	if err := s.sessions.BeginSession(machineID, clientID, msg.ClientEphemeralPub, msg.Force); err != nil {
+		return err
+	}
+	if existed {
+		end := sessionEndMessage{Type: WSTypeSessionEnd, MachineID: machineID.String()}
+		if err := machineConn.conn.WriteJSON(end); err != nil {
+			s.sessions.EndSession(machineID)
+			return ErrMachineNotConnected
+		}
+		if old, ok := s.hub.GetClient(previous); ok && previous != clientID {
+			_ = old.conn.WriteJSON(end)
+		}
+	}
 	if err := machineConn.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
 		s.sessions.EndSession(machineID)
 		return ErrMachineNotConnected
@@ -654,13 +670,17 @@ func (s *wsServiceImpl) handleSessionInit(ctx context.Context, clientID uuid.UUI
 	return nil
 }
 
-func (s *wsServiceImpl) handleSessionAck(ctx context.Context, machineID uuid.UUID, msg sessionAckMessage, raw json.RawMessage) error {
+func (s *wsServiceImpl) handleSessionAck(ctx context.Context, machineID uuid.UUID, lc *lockedConn, msg sessionAckMessage, raw json.RawMessage) error {
 	if msg.MachineID == "" || msg.MachineEphemeralPub == "" || msg.Signature == "" {
 		return ErrInvalidSessionInit
 	}
 	parsed, err := uuid.Parse(msg.MachineID)
 	if err != nil || parsed != machineID {
 		return ErrInvalidSessionInit
+	}
+	defer s.lockMachine(machineID)()
+	if mc, ok := s.hub.GetMachine(machineID); !ok || mc.conn != lc {
+		return ErrUnauthorizedMachine
 	}
 	clientID, ok := s.sessions.GetSessionClient(machineID)
 	if !ok {
@@ -670,12 +690,15 @@ func (s *wsServiceImpl) handleSessionAck(ctx context.Context, machineID uuid.UUI
 	if err != nil {
 		return ErrUnknownMachine
 	}
+	if machine.RevokedAt != nil {
+		return ErrMachineRevoked
+	}
 	signedMsg := crypto.BuildSessionAckMessage(machineID.String(), msg.MachineEphemeralPub)
 	sigBytes, err := base64.StdEncoding.DecodeString(msg.Signature)
 	if err != nil || !crypto.VerifySignature(machine.MachineSignPub, []byte(signedMsg), sigBytes) {
 		return ErrInvalidSessionInit
 	}
-	if err := s.sessions.ActivateSession(machineID); err != nil {
+	if err := s.sessions.ActivateSession(machineID, msg.ClientEphemeralPub); err != nil {
 		return err
 	}
 	logging.Audit(
@@ -689,11 +712,9 @@ func (s *wsServiceImpl) handleSessionAck(ctx context.Context, machineID uuid.UUI
 	)
 	clientConn, ok := s.hub.GetClient(clientID)
 	if !ok {
-		s.sessions.EndSession(machineID)
 		return ErrUnauthorizedSession
 	}
 	if err := clientConn.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
-		s.sessions.EndSession(machineID)
 		return ErrUnauthorizedSession
 	}
 	return nil
@@ -707,6 +728,7 @@ func (s *wsServiceImpl) handleSessionEnd(ctx context.Context, clientID uuid.UUID
 	if err != nil {
 		return ErrInvalidSessionInit
 	}
+	defer s.lockMachine(machineID)()
 	owner, ok := s.sessions.GetActiveSessionClient(machineID)
 	if !ok || owner != clientID {
 		return ErrUnauthorizedSession
@@ -736,6 +758,9 @@ func (s *wsServiceImpl) forwardClientMessage(raw json.RawMessage, clientID uuid.
 	if err != nil {
 		return ErrInvalidRequest
 	}
+	if _, ok := s.hub.GetClient(clientID); !ok {
+		return ErrUnauthorizedSession
+	}
 	owner, ok := s.sessions.GetActiveSessionClient(machineID)
 	if !ok || owner != clientID {
 		return ErrUnauthorizedSession
@@ -745,13 +770,15 @@ func (s *wsServiceImpl) forwardClientMessage(raw json.RawMessage, clientID uuid.
 		return ErrMachineNotConnected
 	}
 	if err := machineConn.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
-		s.sessions.EndSession(machineID)
 		return ErrMachineNotConnected
 	}
 	return nil
 }
 
-func (s *wsServiceImpl) forwardMachineMessage(raw json.RawMessage, machineID uuid.UUID) error {
+func (s *wsServiceImpl) forwardMachineMessage(raw json.RawMessage, machineID uuid.UUID, lc *lockedConn) error {
+	if mc, ok := s.hub.GetMachine(machineID); !ok || mc.conn != lc {
+		return ErrUnauthorizedMachine
+	}
 	s.tryPushNotification(raw, machineID)
 
 	clientID, ok := s.sessions.GetActiveSessionClient(machineID)
@@ -760,11 +787,9 @@ func (s *wsServiceImpl) forwardMachineMessage(raw json.RawMessage, machineID uui
 	}
 	clientConn, ok := s.hub.GetClient(clientID)
 	if !ok {
-		s.sessions.EndSession(machineID)
 		return ErrUnauthorizedSession
 	}
 	if err := clientConn.conn.WriteMessage(websocket.TextMessage, raw); err != nil {
-		s.sessions.EndSession(machineID)
 		return ErrUnauthorizedSession
 	}
 	return nil
@@ -775,14 +800,29 @@ func (s *wsServiceImpl) tryPushNotification(raw json.RawMessage, machineID uuid.
 	if err := json.Unmarshal(raw, &msg); err != nil {
 		return
 	}
-	if msg.Hint == nil {
+	if msg.Type != WSTypeEvent || msg.Hint == nil || s.pushService == nil {
+		return
+	}
+	switch msg.Hint.Event {
+	case "run.finished", "run.failed", "approval.requested":
+	default:
 		return
 	}
 	mc, ok := s.hub.GetMachine(machineID)
 	if !ok {
 		return
 	}
-	go s.pushService.SendPushForHint(context.Background(), mc.MasterID, EventHint{Event: msg.Hint.Event})
+	select {
+	case s.pushSlots <- struct{}{}:
+	default:
+		return
+	}
+	go func() {
+		defer func() { <-s.pushSlots }()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		s.pushService.SendPushForHint(ctx, mc.MasterID, EventHint{Event: msg.Hint.Event})
+	}()
 }
 
 func (s *wsServiceImpl) notifyMachineStatus(masterID, machineID uuid.UUID, hostname string, online bool) {

@@ -118,7 +118,6 @@ func (s *AuthServiceImpl) CreateAuthRequest(ctx context.Context, machineID uuid.
 		logging.EventAuthRequestCreated,
 		logging.ResultSuccess,
 		"",
-		slog.String("auth_request_id", req.ID.String()),
 		slog.String("machine_id", machineID.String()),
 	)
 	return req, nil
@@ -216,7 +215,6 @@ func (s *AuthServiceImpl) ApproveAuthRequest(ctx context.Context, requestID uuid
 		}
 
 		baseAttrs := []slog.Attr{
-			slog.String("auth_request_id", requestID.String()),
 			slog.String("machine_id", authReq.MachineID.String()),
 		}
 		reject := func(reasonErr error, attrs ...slog.Attr) error {

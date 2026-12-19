@@ -11,6 +11,11 @@ import (
 )
 
 func TestDirectPeerExchangesFramesAndFallsBackWhenUnavailable(t *testing.T) {
+	t.Run("channel loss falls back to relay", func(t *testing.T) { exerciseDirectPeer(t, false) })
+	t.Run("session end closes both paths", func(t *testing.T) { exerciseDirectPeer(t, true) })
+}
+
+func exerciseDirectPeer(t *testing.T, endSession bool) {
 	config := webrtc.Configuration{}
 	offerer, err := webrtc.NewPeerConnection(config)
 	require.NoError(t, err)
@@ -33,7 +38,7 @@ func TestDirectPeerExchangesFramesAndFallsBackWhenUnavailable(t *testing.T) {
 	t.Cleanup(closeSockets)
 	session := newSession("machine", [32]byte{}, 1)
 	t.Cleanup(session.direct.close)
-	machine := &Client{conn: machineSocket, connEpoch: 1, session: session, activeSession: session}
+	machine := &Client{machineID: "machine", conn: machineSocket, connEpoch: 1, session: session, activeSession: session}
 	frame := EncryptedMessage{Type: MessageTypeResponse, MsgID: "test"}
 
 	require.NoError(t, machine.writeForSession(session, frame, false))
@@ -89,8 +94,20 @@ func TestDirectPeerExchangesFramesAndFallsBackWhenUnavailable(t *testing.T) {
 	require.NoError(t, machine.writeForSession(session, frame, false))
 	require.Equal(t, frame, readEncryptedMessage(t, relaySocket))
 
-	session.direct.close()
 	frame.Ciphertext = ""
-	require.NoError(t, machine.writeForSession(session, frame, false))
-	require.Equal(t, frame, readEncryptedMessage(t, relaySocket))
+	if !endSession {
+		require.NoError(t, channel.Close())
+		require.Eventually(t, func() bool {
+			session.direct.mu.Lock()
+			defer session.direct.mu.Unlock()
+			return session.direct.closed
+		}, 3*time.Second, 10*time.Millisecond)
+		require.NoError(t, machine.writeForSession(session, frame, false))
+		require.Equal(t, frame, readEncryptedMessage(t, relaySocket))
+		return
+	}
+	machine.handleSessionEnd(1, SessionEndMessage{MachineID: "machine"})
+	require.Nil(t, machine.currentActiveSession())
+	require.ErrorIs(t, machine.writeForSession(session, frame, false), ErrNoActiveSession)
+	require.Eventually(t, func() bool { return channel.ReadyState() == webrtc.DataChannelStateClosed }, 3*time.Second, 10*time.Millisecond)
 }

@@ -21,6 +21,7 @@ type KeyringService interface {
 }
 
 type KeyringServiceImpl struct {
+	hub              *WSHub
 	masterIdentities repository.MasterIdentityRepository
 	masterKeys       repository.MasterKeyRepository
 	keyringUpdates   repository.KeyringUpdateRepository
@@ -32,8 +33,10 @@ func NewKeyringService(
 	masterKeys repository.MasterKeyRepository,
 	keyringUpdates repository.KeyringUpdateRepository,
 	txRunner repository.TxRunner,
+	hub *WSHub,
 ) KeyringService {
 	return &KeyringServiceImpl{
+		hub:              hub,
 		masterIdentities: masterIdentities,
 		masterKeys:       masterKeys,
 		keyringUpdates:   keyringUpdates,
@@ -82,7 +85,7 @@ func (s *KeyringServiceImpl) GetKeyringUpdates(ctx context.Context, masterID uui
 }
 
 func (s *KeyringServiceImpl) UpdateKeyring(ctx context.Context, masterID uuid.UUID, input KeyringUpdateInput) error {
-	return s.txRunner.InTx(ctx, func(repos repository.TxRepositories) error {
+	err := s.txRunner.InTx(ctx, func(repos repository.TxRepositories) error {
 		baseAttrs := []slog.Attr{
 			slog.String("master_id", masterID.String()),
 		}
@@ -213,4 +216,8 @@ func (s *KeyringServiceImpl) UpdateKeyring(ctx context.Context, masterID uuid.UU
 		)
 		return nil
 	})
+	if err == nil && input.Action == KeyringActionRevoke {
+		s.hub.DisconnectKey(masterID, crypto.HashKeyFingerprint(input.TargetMasterSignPub))
+	}
+	return err
 }

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -47,8 +48,11 @@ type RateLimitConfig struct {
 	WSUpgradePerIPPerMin  int `mapstructure:"ws_upgrade_per_ip_per_min"`
 
 	// WS connection caps
-	MaxWSConnsPerIP int `mapstructure:"max_ws_conns_per_ip"`
-	MaxWSConnsTotal int `mapstructure:"max_ws_conns_total"`
+	MaxWSConnsPerIP         int `mapstructure:"max_ws_conns_per_ip"`
+	MaxWSConnsTotal         int `mapstructure:"max_ws_conns_total"`
+	MaxWSConnsPerKey        int `mapstructure:"max_ws_conns_per_key"`
+	MaxWSConnsPerMaster     int `mapstructure:"max_ws_conns_per_master"`
+	WSMessagesPerConnPerMin int `mapstructure:"ws_messages_per_conn_per_min"`
 
 	// Per-connection WS inbound bandwidth (bytes/min)
 	WSInboundBytesPerConnPerMin int64 `mapstructure:"ws_inbound_bytes_per_conn_per_min"`
@@ -79,6 +83,15 @@ func (c RateLimitConfig) WithDefaults() RateLimitConfig {
 	}
 	if c.MaxWSConnsTotal <= 0 {
 		c.MaxWSConnsTotal = 5000 // ~1000 users × (1 client + 2 machines) + headroom
+	}
+	if c.MaxWSConnsPerKey <= 0 {
+		c.MaxWSConnsPerKey = 8
+	}
+	if c.MaxWSConnsPerMaster <= 0 {
+		c.MaxWSConnsPerMaster = 64
+	}
+	if c.WSMessagesPerConnPerMin <= 0 {
+		c.WSMessagesPerConnPerMin = 12000
 	}
 	if c.WSInboundBytesPerConnPerMin <= 0 {
 		c.WSInboundBytesPerConnPerMin = 50 * 1024 * 1024 // 50MB per conn
@@ -161,14 +174,21 @@ func (c *Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("invalid relay.public_base_url: %w", err)
 	}
-	if publicURL.Scheme == "" || publicURL.Hostname() == "" {
-		return fmt.Errorf("invalid relay.public_base_url: missing scheme or host")
+	if (publicURL.Scheme != "http" && publicURL.Scheme != "https") || publicURL.Hostname() == "" || publicURL.User != nil {
+		return fmt.Errorf("invalid relay.public_base_url: expected HTTP(S) URL without credentials")
 	}
 
-	loopback := isLoopbackHost(publicURL.Hostname())
-	if !loopback {
+	if isLoopbackHost(publicURL.Hostname()) {
+		host, _, err := net.SplitHostPort(c.Relay.ListenAddr)
+		if err != nil || !isLoopbackHost(host) {
+			return fmt.Errorf("loopback relay.public_base_url requires a loopback relay.listen_addr")
+		}
+	} else {
 		if !strings.EqualFold(publicURL.Scheme, "https") {
 			return fmt.Errorf("relay.public_base_url must use https for non-loopback hosts")
+		}
+		if _, err := c.TrustedProxyNetworks(); err != nil {
+			return err
 		}
 		if len(c.RateLimit.TrustedProxies) == 0 {
 			return fmt.Errorf("rate_limit.trusted_proxies must be configured for non-loopback relay.public_base_url")
@@ -184,4 +204,30 @@ func isLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// TrustedProxyNetworks is also used to check the immediate TCP peer,
+// independently of Gin's forwarded client address.
+func (c *Config) TrustedProxyNetworks() ([]netip.Prefix, error) {
+	var networks []netip.Prefix
+	for _, value := range c.RateLimit.TrustedProxies {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil {
+			ip, err := netip.ParseAddr(value)
+			if err != nil || ip.Zone() != "" {
+				return nil, fmt.Errorf("invalid trusted proxy %q", value)
+			}
+			prefix = netip.PrefixFrom(ip, ip.BitLen())
+		}
+		if prefix.Bits() == 0 || prefix.Addr().Is4In6() || prefix != prefix.Masked() {
+			return nil, fmt.Errorf("expected a specific proxy address or canonical network, got %q", value)
+		}
+		networks = append(networks, prefix)
+	}
+	return networks, nil
+}
+
+func (c *Config) PublicIngress() bool {
+	u, err := url.Parse(c.Relay.PublicBaseURL)
+	return err == nil && u.Hostname() != "" && !isLoopbackHost(u.Hostname())
 }

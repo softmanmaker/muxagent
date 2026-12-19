@@ -60,6 +60,7 @@ type SessionInitMessage struct {
 }
 
 type SessionAckMessage struct {
+	ClientEphemeralPub  string      `json:"client_ephemeral_pub,omitempty"`
 	WebRTC              bool        `json:"webrtc,omitempty"`
 	Type                MessageType `json:"type"`
 	MachineID           string      `json:"machine_id"`

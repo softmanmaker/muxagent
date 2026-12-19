@@ -38,7 +38,10 @@ func InitWSConnLimiter(cfg *config.Config) *middleware.WSConnLimiter {
 func InitWSServiceConfig(cfg *config.Config) service.WSServiceConfig {
 	rl := cfg.RateLimit.WithDefaults()
 	return service.WSServiceConfig{
+		MaxConnsPerKey:     rl.MaxWSConnsPerKey,
 		InboundBytesPerMin: rl.WSInboundBytesPerConnPerMin,
+		MessagesPerMin:     rl.WSMessagesPerConnPerMin,
+		MaxConnsPerMaster:  rl.MaxWSConnsPerMaster,
 		RegisterTimeout:    time.Duration(rl.WSRegisterTimeoutSec) * time.Second,
 	}
 }

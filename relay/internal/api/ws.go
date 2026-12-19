@@ -15,7 +15,12 @@ import (
 // Relay only supports native clients. Any non-empty Origin indicates a
 // browser-style request and is rejected at the upgrade boundary.
 func allowWSOrigin(r *http.Request) bool {
-	return strings.TrimSpace(r.Header.Get("Origin")) == ""
+	for _, origin := range r.Header.Values("Origin") {
+		if strings.TrimSpace(origin) != "" {
+			return false
+		}
+	}
+	return true
 }
 
 var wsUpgrader = websocket.Upgrader{
@@ -62,7 +67,6 @@ func (h *WSHandler) HandleWS(c *gin.Context) {
 		logging.Audit(ctx, slog.LevelWarn, logging.EventWSUpgradeRejected, logging.ResultError, "upgrade failed")
 		return // Release() via defer
 	}
-	conn.SetReadLimit(5 * 1024 * 1024) // 5MB for image payloads
 	defer conn.Close()
 
 	h.ws.HandleConnection(ctx, conn)

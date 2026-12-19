@@ -233,7 +233,7 @@ func TestKeyringService_UpdateKeyring(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			repos := tt.setupRepos()
-			svc := NewKeyringService(repos.MasterIdentities, repos.MasterKeys, repos.KeyringUpdates, txRunnerMock{repos: repos})
+			svc := NewKeyringService(repos.MasterIdentities, repos.MasterKeys, repos.KeyringUpdates, txRunnerMock{repos: repos}, NewWSHub())
 			err := svc.UpdateKeyring(context.Background(), masterID, tt.input)
 			if tt.wantErr != nil {
 				require.Error(t, err)
@@ -253,7 +253,7 @@ func TestKeyringService_UpdateKeyring_LogsRejectedUpdate(t *testing.T) {
 		&keyringMasterIdentityRepoMock{},
 		&keyringMasterKeyRepoMock{},
 		&keyringUpdateRepoMock{},
-		txRunnerMock{repos: repository.TxRepositories{}},
+		txRunnerMock{repos: repository.TxRepositories{}}, NewWSHub(),
 	)
 
 	ctx := logging.WithClientIP(context.Background(), "203.0.113.77")
@@ -346,7 +346,7 @@ func TestKeyringService_UpdateKeyring_ConcurrentConflict(t *testing.T) {
 		},
 	}
 
-	svc := NewKeyringService(repos.MasterIdentities, repos.MasterKeys, repos.KeyringUpdates, txRunnerMock{repos: repos})
+	svc := NewKeyringService(repos.MasterIdentities, repos.MasterKeys, repos.KeyringUpdates, txRunnerMock{repos: repos}, NewWSHub())
 
 	errs := make(chan error, 2)
 	for range 2 {

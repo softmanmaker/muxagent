@@ -38,6 +38,7 @@ var (
 type RuntimeClient = agentchat.Runtime
 
 type Client struct {
+	rpcBudget rpcBudget
 	relayURL  string
 	machineID string
 	hostname  string
@@ -188,6 +189,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		return fmt.Errorf("dial relay: %w", err)
 	}
 
+	conn.SetReadLimit(5 * 1024 * 1024)
 	watcherDone := make(chan struct{})
 	var watcherStopOnce sync.Once
 	stopWatcher := func() {
@@ -273,6 +275,8 @@ func (c *Client) Run(ctx context.Context) error {
 		return ErrRelayNotConnected
 	}
 
+	// The relay is the authority for session lifetime, including direct peers.
+	defer c.clearSessionForEpoch(connEpoch)
 	for {
 		select {
 		case <-ctx.Done():
@@ -313,7 +317,7 @@ func (c *Client) Run(ctx context.Context) error {
 			// RPCs like session.prompt can block for a long time while the agent runs.
 			// Handle them off the read loop so follow-up requests like session.cancel
 			// and session.load are still processed promptly.
-			go c.handleRPC(connEpoch, enc)
+			c.handleRPC(connEpoch, enc)
 		case MessageTypeResponse:
 			var enc EncryptedMessage
 			if err := json.Unmarshal(raw, &enc); err != nil {
@@ -386,6 +390,7 @@ func (c *Client) handleSessionInit(connEpoch uint64, msg SessionInitMessage) err
 		Type:                MessageTypeSessionAck,
 		MachineID:           c.machineID,
 		MachineEphemeralPub: machineEphemeralPubB64,
+		ClientEphemeralPub:  msg.ClientEphemeralPub,
 		Signature:           ackSig,
 		WebRTC:              true,
 	}); err != nil {
@@ -405,6 +410,9 @@ func (c *Client) handleRPC(connEpoch uint64, enc EncryptedMessage) {
 }
 
 func (c *Client) handleSessionRPC(session *Session, enc EncryptedMessage, direct bool) {
+	if c.currentActiveSession() != session || enc.MachineID != c.machineID || enc.MsgID == "" || len(enc.MsgID) > 128 {
+		return
+	}
 	plaintext, err := session.decrypt(string(enc.Type), enc.MsgID, enc.Nonce, enc.Ciphertext)
 	if err != nil {
 		return
@@ -414,33 +422,51 @@ func (c *Client) handleSessionRPC(session *Session, enc EncryptedMessage, direct
 		return
 	}
 
+	if direct && payload.Method == directOfferMethod {
+		return
+	}
+	release, ok := c.rpcBudget.acquire(payload.Method)
+	if !ok {
+		c.replyRPC(session, enc.MsgID, nil, "rpc capacity exceeded", payload.Method == directOfferMethod)
+		return
+	}
+	go func() {
+		defer release()
+		if c.currentActiveSession() != session {
+			return
+		}
+		c.executeRPC(session, enc.MsgID, payload)
+	}()
+}
+
+func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCRequest) {
 	ctx := context.Background()
 	var result any
 	var respErr string
 
 	if payload.Method == directOfferMethod {
-		if direct {
-			return
-		}
 		result, respErr = c.answerDirectOffer(session, payload.Params)
 	} else if payload.Method == "echo" {
 		params, err := appwire.DecodeEchoParams(payload.Params)
 		if err != nil {
 			respErr = "invalid echo params: " + err.Error()
 		} else {
-			log.Printf("echo request from client: %v", params)
 			result = params
 		}
 	} else {
 		result, respErr = c.agentChat().HandleRPC(ctx, payload)
 	}
 
+	c.replyRPC(session, msgID, result, respErr, payload.Method == directOfferMethod)
+}
+
+func (c *Client) replyRPC(session *Session, msgID string, result any, respErr string, relayOnly bool) {
 	respBytes, err := appwire.MarshalRPCResponse(result, respErr)
 	if err != nil {
 		log.Printf("rpc marshal response: %v", err)
 		return
 	}
-	nonce, ciphertext, err := session.encrypt(string(MessageTypeResponse), enc.MsgID, respBytes)
+	nonce, ciphertext, err := session.encrypt(string(MessageTypeResponse), msgID, respBytes)
 	if err != nil {
 		log.Printf("rpc encrypt response: %v", err)
 		return
@@ -448,10 +474,10 @@ func (c *Client) handleSessionRPC(session *Session, enc EncryptedMessage, direct
 	if err := c.writeForSession(session, EncryptedMessage{
 		Type:       MessageTypeResponse,
 		MachineID:  c.machineID,
-		MsgID:      enc.MsgID,
+		MsgID:      msgID,
 		Nonce:      nonce,
 		Ciphertext: ciphertext,
-	}, payload.Method == directOfferMethod); err != nil && !isExpectedRelayDrop(err) {
+	}, relayOnly); err != nil && !isExpectedRelayDrop(err) {
 		log.Printf("rpc write response: %v", err)
 	}
 }
@@ -625,13 +651,17 @@ func (c *Client) handleResponse(enc EncryptedMessage) {
 	if err := json.Unmarshal(plaintext, &payload); err != nil {
 		return
 	}
-	log.Printf("response from client: %v", payload)
+	log.Print("received response from client")
 }
 
 func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 	if msg.MachineID == "" || msg.MachineID != c.machineID {
 		return
 	}
+	c.clearSessionForEpoch(connEpoch)
+}
+
+func (c *Client) clearSessionForEpoch(connEpoch uint64) {
 	c.lockWriteState()
 	defer c.unlockWriteState()
 
@@ -639,7 +669,6 @@ func (c *Client) handleSessionEnd(connEpoch uint64, msg SessionEndMessage) {
 		return
 	}
 	c.clearCurrentSessionLocked()
-	log.Printf("session ended by client")
 }
 
 // SendEcho sends an echo RPC (kept for backward compatibility).
@@ -944,6 +973,7 @@ func (c *Client) closeConn(conn *websocket.Conn) error {
 }
 
 func writeJSONTo(conn *websocket.Conn, v any) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
 	return conn.WriteJSON(v)
 }
 

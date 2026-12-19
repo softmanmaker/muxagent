@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -144,7 +145,14 @@ func (c *Client) answerDirectOffer(session *Session, params json.RawMessage) (an
 	config := webrtc.Configuration{
 		ICEServers: []webrtc.ICEServer{{URLs: []string{"stun:stun.l.google.com:19302"}}},
 	}
+	// Match the default relay ingress budgets before decoding data channel frames.
+	messages := rate.NewLimiter(200, 400)
+	bandwidth := rate.NewLimiter(rate.Limit(50*1024*1024.0/60), 5*1024*1024)
 	answer, err := session.direct.answer(config, offer.SDP, func(message webrtc.DataChannelMessage) {
+		if !messages.Allow() || !bandwidth.AllowN(time.Now(), len(message.Data)) {
+			session.direct.close()
+			return
+		}
 		if !message.IsString || len(message.Data) > directFrameLimit || c.currentSession() != session {
 			return
 		}
@@ -154,7 +162,7 @@ func (c *Client) answerDirectOffer(session *Session, params json.RawMessage) (an
 		}
 		switch enc.Type {
 		case MessageTypeRPC:
-			go c.handleSessionRPC(session, enc, true)
+			c.handleSessionRPC(session, enc, true)
 		case MessageTypeResponse:
 			c.handleResponse(enc)
 		}

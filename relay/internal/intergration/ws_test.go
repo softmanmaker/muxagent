@@ -251,6 +251,27 @@ func TestWS_HandshakeAndRouting(t *testing.T) {
 	var eventReceived wsEncrypted
 	wsRead(t, clientConn, &eventReceived)
 	assert.Equal(t, eventPayload, eventReceived)
+
+	// Exercise the real HTTP transaction and the hub used by the active sockets.
+	input := buildKeyringUpdateInput(t, masterID, 2, "head", "revoke", masterSignPub, nil, masterSignPub, masterSignPriv)
+	req := newBearerJSONRequest(http.MethodPost, srv.server.URL+"/v1/keyring/"+masterID.String()+"/update", input, connectToken)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	expectSessionEnd(t, machineConn, machineID)
+	require.NoError(t, clientConn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, _, err = clientConn.ReadMessage()
+	var closed *websocket.CloseError
+	require.ErrorAs(t, err, &closed)
+}
+
+func expectSessionEnd(t *testing.T, socket *websocket.Conn, id uuid.UUID) {
+	t.Helper()
+	var end wsEncrypted
+	wsRead(t, socket, &end)
+	require.Equal(t, string(service.WSTypeSessionEnd), end.Type)
+	require.Equal(t, id.String(), end.MachineID)
 }
 
 func TestWS_MachineBusy(t *testing.T) {
@@ -429,6 +450,10 @@ func TestWS_ForceSessionReplace(t *testing.T) {
 		Force:              true,
 	}))
 
+	expectSessionEnd(t, machineConn, machineID)
+	expectSessionEnd(t, clientA, machineID)
+	require.NoError(t, clientA.Close())
+
 	// Machine receives the new session_init from client B
 	var initReceived wsSessionInit
 	wsRead(t, machineConn, &initReceived)
@@ -464,4 +489,6 @@ func TestWS_ForceSessionReplace(t *testing.T) {
 	var rpcReceived wsEncrypted
 	wsRead(t, machineConn, &rpcReceived)
 	assert.Equal(t, rpcPayload, rpcReceived)
+	require.NoError(t, clientB.Close())
+	expectSessionEnd(t, machineConn, machineID)
 }

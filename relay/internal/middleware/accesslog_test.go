@@ -68,10 +68,10 @@ func TestAccessLog_LogsSuccessfulRequest(t *testing.T) {
 	entry := accessEntries[0]
 	assert.Equal(t, logging.ResultSuccess, entry["result"])
 	assert.Equal(t, http.MethodGet, entry["method"])
-	assert.Equal(t, "/v1/auth/req-123", entry["path"])
+	assert.Equal(t, "/v1/auth/:id", entry["path"])
 	assert.Equal(t, float64(http.StatusOK), entry["status"])
 	assert.Equal(t, "198.51.100.10", entry["client_ip"])
-	assert.Equal(t, "req-123", entry["auth_request_id"])
+	assert.NotContains(t, buf.String(), "req-123")
 	assert.Contains(t, entry, "latency_ms")
 	assert.NotContains(t, buf.String(), "secret-poll-token")
 }
