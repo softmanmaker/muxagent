@@ -132,7 +132,8 @@ jobs:
         env:
           MUXAGENT_UNSIGNED_RELEASE: '1'
         run: |
-          flutter build apk --release --no-pub --build-number="$((10 + GITHUB_RUN_NUMBER))"
+          # Regenerate the Android plugin registry without dev-only plugins.
+          flutter build apk --release --build-number="$((10 + GITHUB_RUN_NUMBER))"
           apk=build/app/outputs/flutter-apk/app-release.apk
           test -s "$apk"
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
