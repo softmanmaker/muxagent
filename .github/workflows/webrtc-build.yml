@@ -127,11 +127,31 @@ jobs:
           flutter-version: '3.35.7'
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --debug --no-pub
+      - run: flutter test --no-pub test/data/services/ws test/ui/chat/manual_refresh_test.dart
+      - name: Build unsigned Android release for local signing
+        env:
+          MUXAGENT_UNSIGNED_RELEASE: '1'
+        run: |
+          flutter build apk --release --no-pub --build-number="$((10 + GITHUB_RUN_NUMBER))"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='ai.soloflux.muxagent'" "$RUNNER_TEMP/badging.txt"
+          if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then
+            echo "::error::Debuggable release APK"
+            exit 1
+          fi
+          "$tools/zipalign" -c 4 "$apk"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then
+            echo "::error::Expected an unsigned release APK"
+            exit 1
+          fi
+          mv "$apk" build/app-release-unsigned.apk
+          sha256sum build/app-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: muxagent-android-debug
-          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+          name: muxagent-android-release-unsigned
+          path: mobile/build/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
-      - run: flutter test --no-pub test/data/services/ws

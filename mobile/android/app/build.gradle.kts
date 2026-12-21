@@ -17,13 +17,17 @@ val keystorePropertiesFile =
         rootProject.file("key.properties"),
     ).firstOrNull { it.exists() }
 val hasReleaseKeystore = keystorePropertiesFile != null
+// CI exports an unsigned APK. Only the owner's machine holds the signing key.
+val unsignedRelease = System.getenv("MUXAGENT_UNSIGNED_RELEASE") == "1"
 val isReleaseBuild = gradle.startParameter.taskNames.any {
     it.contains("release", ignoreCase = true)
 }
 
-if (hasReleaseKeystore) {
+if (unsignedRelease && hasReleaseKeystore) {
+    error("Unsigned builds must not have a signing configuration.")
+} else if (hasReleaseKeystore) {
     FileInputStream(keystorePropertiesFile!!).use { keystoreProperties.load(it) }
-} else if (isReleaseBuild) {
+} else if (isReleaseBuild && !unsignedRelease) {
     error(
         "Missing key.properties. Supported locations: ../../key.properties " +
             "../../secure-keys/key.properties or android/key.properties. Copy android/key.properties.example " +
@@ -67,11 +71,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            isDebuggable = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

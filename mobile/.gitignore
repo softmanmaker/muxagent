@@ -46,6 +46,8 @@ app.*.map.json
 /android/key.properties
 /android/**/*.jks
 /android/**/*.keystore
+/android/**/*.p12
+/android/**/*.password
 /android/**/*.pem
 
 # Local design workspace
