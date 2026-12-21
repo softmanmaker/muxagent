@@ -37,12 +37,29 @@ func newStartCmd() *cobra.Command {
 				}
 			}
 
-			if !auth.HasCredentials() {
-				fmt.Println("No credentials found. Starting authentication...")
-				cfg, err := config.LoadEffective()
+			cfg, err := config.LoadEffective()
+			if err != nil {
+				return fmt.Errorf("load config: %w", err)
+			}
+			pair := !auth.HasCredentials()
+			if !pair {
+				creds, _, _, err := auth.LoadCredentials()
 				if err != nil {
-					return fmt.Errorf("load config: %w", err)
+					return fmt.Errorf("credentials check failed: %w; run muxagent auth login --force to pair again", err)
 				}
+				err = relayws.CheckPairing(cmd.Context(), cfg.RelayURL, creds.MachineID)
+				if cmd.Context().Err() != nil {
+					return cmd.Context().Err()
+				}
+				if errors.Is(err, relayws.ErrMachineRevoked) {
+					fmt.Fprintln(cmd.OutOrStdout(), "Machine pairing revoked. Scan again to reconnect.")
+					pair = true
+				} else if err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "Could not confirm pairing (%v). Keeping credentials and retrying in the background.\n", err)
+				}
+			}
+			if pair {
+				fmt.Fprintln(cmd.OutOrStdout(), "Starting authentication...")
 				httpURL := relayws.HTTPURLFromWS(cfg.RelayURL)
 				relaySignPub, err := config.ResolveRelaySigningPublicKey(httpURL, cfg.RelaySigningPublicKey)
 				if err != nil {
@@ -64,14 +81,6 @@ func newStartCmd() *cobra.Command {
 					return fmt.Errorf("authentication failed: %w", err)
 				}
 				fmt.Println("Authentication successful!")
-			}
-
-			// Preflight: verify credentials are current format before spawning child
-			if _, _, _, err := auth.LoadCredentials(); err != nil {
-				if errors.Is(err, auth.ErrStaleCredentials) {
-					return fmt.Errorf("%w\nRun: muxagent auth login", err)
-				}
-				return fmt.Errorf("credentials check failed: %w", err)
 			}
 
 			exe, err := os.Executable()

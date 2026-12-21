@@ -537,8 +537,11 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
         final machine = machines.firstWhereOrNull(
           (m) => m.machineId == status.machineId,
         );
-        if (machine != null && !_wsRepo.hasSession(machine.machineId)) {
-          _restart(machine.machineId);
+        // A restarted daemon can come back before its old DataChannel
+        // reports closure. Probe immediately, preserving a healthy direct
+        // channel across a mere Relay reconnect.
+        if (machine != null) {
+          unawaited(_check(machine.machineId, resume: true));
         }
       }
     });

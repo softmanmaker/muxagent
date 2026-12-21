@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/agentchat"
@@ -39,6 +40,7 @@ type Daemon struct {
 	instanceID      string
 	relay           *relayws.Client
 	relayURL        string
+	relayState      atomic.Value // string, independently of the phone transport
 	rt              *runtimemanager.Manager
 	chat            *agentchat.Service
 	eventBuf        *agentchat.EventBuffer
@@ -136,6 +138,11 @@ func (d *Daemon) Start() error {
 	go d.rt.WatchDesktop(daemonCtx)
 	d.attachPublisher = chatService
 
+	if d.relay == nil {
+		d.relayState.Store("disabled")
+	} else {
+		d.relayState.Store("connecting")
+	}
 	mux := http.NewServeMux()
 
 	// HTTP endpoints for daemon control only
@@ -147,7 +154,8 @@ func (d *Daemon) Start() error {
 			transport = d.relay.Transport()
 		}
 		control.WriteJSON(w, http.StatusOK, map[string]string{
-			"transport": transport, "phone_state": state, "codex_desktop": d.rt.DesktopStatus(),
+			"relay_state": d.relayState.Load().(string),
+			"transport":   transport, "phone_state": state, "codex_desktop": d.rt.DesktopStatus(),
 			"status":      "ok",
 			"instance_id": d.instanceID,
 		})
@@ -254,15 +262,18 @@ func (d *Daemon) runRelayLoop(ctx context.Context, adapter *relayAdapter) {
 		if ctx.Err() != nil {
 			return
 		}
+		d.relayState.Store("connecting")
 		d.syncRelayKeyring(ctx, adapter)
 		if err := adapter.client.Connect(ctx); err != nil {
 			if errors.Is(err, relayws.ErrMachineRevoked) {
-				log.Print("Machine pairing revoked. Stop the daemon and run muxagent auth login --force to pair again.")
+				d.relayState.Store("revoked")
+				log.Print("Machine pairing revoked. Run muxagent daemon stop, then muxagent daemon start to pair again.")
 				return
 			}
 			if ctx.Err() != nil {
 				return
 			}
+			d.relayState.Store("retrying")
 			log.Printf("Relay connect failed: %v (retry in %v)", err, backoff)
 			if !sleepContext(ctx, backoff) {
 				return
@@ -271,10 +282,12 @@ func (d *Daemon) runRelayLoop(ctx context.Context, adapter *relayAdapter) {
 			continue
 		}
 		backoff = time.Second
+		d.relayState.Store("registered")
 
 		if err := adapter.client.Run(ctx); err != nil && ctx.Err() == nil {
 			if errors.Is(err, relayws.ErrMachineRevoked) {
-				log.Print("Machine pairing revoked. Stop the daemon and run muxagent auth login --force to pair again.")
+				d.relayState.Store("revoked")
+				log.Print("Machine pairing revoked. Run muxagent daemon stop, then muxagent daemon start to pair again.")
 				return
 			}
 			log.Printf("Relay connection lost: %v (reconnecting...)", err)

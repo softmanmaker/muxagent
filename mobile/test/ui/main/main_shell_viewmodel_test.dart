@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:muxagent/data/services/ws/models/ws_models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -25,6 +28,26 @@ class _NoopRelayWsClient extends RelayWsClient {
 
 class _FakeWsSessionRepository extends WsSessionRepository {
   final relayConnectedValue = true.obs;
+  final statusEvents = StreamController<WsMachineStatus>.broadcast();
+  final probes = <String>[];
+  final replaced = <String>[];
+  bool healthy = true;
+
+  @override
+  Stream<WsMachineStatus> get machineStatus => statusEvents.stream;
+
+  @override
+  Future<bool> probe(String id) async {
+    probes.add(id);
+    return healthy;
+  }
+
+  @override
+  void replace(String id, {bool explicit = false}) {
+    replaced.add(id);
+    super.replace(id, explicit: explicit);
+  }
+
   final ValueNotifier<Set<String>> _activeSessionIdsNotifier;
   Set<String> _activeIds;
 
@@ -54,6 +77,7 @@ class _FakeWsSessionRepository extends WsSessionRepository {
   }
 
   void dispose() {
+    statusEvents.close();
     _activeSessionIdsNotifier.dispose();
   }
 }
@@ -137,6 +161,28 @@ void main() {
       machineRepo.dispose();
       wsRepo.dispose();
     });
+
+    for (final healthy in [true, false]) {
+      testWidgets(
+        'machine-online verifies an old direct session (healthy=$healthy)',
+        (tester) async {
+          wsRepo.healthy = healthy;
+          viewModel.onInit();
+          await tester.pump();
+          wsRepo.statusEvents.add(
+            const WsMachineStatus(
+              type: 'machine-online',
+              machineId: 'machine-1',
+              hostname: 'windows',
+            ),
+          );
+          await tester.pump();
+          expect(wsRepo.probes, ['machine-1']);
+          expect(wsRepo.replaced, healthy ? isEmpty : equals(['machine-1']));
+          closeShell();
+        },
+      );
+    }
 
     testWidgets(
       'reads initial repository session presence without a shell mirror',

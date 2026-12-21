@@ -34,6 +34,15 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: cli
         run: go test -mod=readonly -count=1 -timeout 30s ./internal/localkey -run '^TestWindowsCredentialManager$'
+      - name: Verify daemon restart and re-pairing against an isolated relay
+        shell: bash
+        working-directory: cli
+        run: |
+          exe="$RUNNER_TEMP/muxagent$(go env GOEXE)"
+          go build -mod=readonly -o "$exe" ./cmd/muxagent
+          export MUXAGENT_RESTART_TEST_EXE="$exe"
+          export MUXAGENT_LOCALKEY_FILE="$RUNNER_TEMP/restart-test/key"
+          go test -mod=readonly -count=1 -timeout 90s ./cmd/muxagent/daemon ./internal/relayws -run '^Test(DaemonPairingRestart|DaemonDetachedFromConsole|PairingProbe)$'
       - name: Verify local IPC, event routing and queued sends
         working-directory: cli
         run: go test -mod=readonly -timeout 90s ./internal/codexbridge ./internal/runtime/acp ./internal/agentchat -run 'Test(SessionDownload|MachineRevokeEligibility|LocalEndpoint|PeerReplaysActiveTurn|BridgeRouting|ServerInvocation|SharedDesktop|PromptQueue)'

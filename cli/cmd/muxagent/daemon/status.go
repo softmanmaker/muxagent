@@ -54,6 +54,7 @@ func newStatusCmd() *cobra.Command {
 			var health struct {
 				Transport  string `json:"transport"`
 				Desktop    string `json:"codex_desktop"`
+				RelayState string `json:"relay_state"`
 				PhoneState string `json:"phone_state"`
 			}
 			_ = json.NewDecoder(resp.Body).Decode(&health)
@@ -70,6 +71,12 @@ func newStatusCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "  Address: %s\n", state.Address)
 			if health.Desktop != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Codex Desktop: %s\n", health.Desktop)
+			}
+			if health.RelayState != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  Relay: %s\n", health.RelayState)
+				if health.RelayState == "revoked" {
+					fmt.Fprintln(cmd.OutOrStdout(), "  Run muxagent daemon stop, then muxagent daemon start to pair again.")
+				}
 			}
 			if health.PhoneState != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Phone state: %s\n", health.PhoneState)

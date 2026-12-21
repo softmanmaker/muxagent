@@ -193,6 +193,8 @@ func (c *Client) Connect(ctx context.Context) error {
 	}
 
 	conn.SetReadLimit(5 * 1024 * 1024)
+	// Bound the entire challenge exchange even if the socket stays open.
+	_ = conn.SetReadDeadline(time.Now().Add(12 * time.Second))
 	watcherDone := make(chan struct{})
 	var watcherStopOnce sync.Once
 	stopWatcher := func() {
