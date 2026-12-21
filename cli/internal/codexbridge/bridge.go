@@ -56,6 +56,8 @@ type bridge struct {
 	peer      *peer
 	active    map[string][]byte
 	approvals map[string][]byte
+	ready     chan struct{}
+	initID    string
 }
 
 type frame struct {
@@ -111,6 +113,9 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	b.writeMu.Lock()
 	defer b.writeMu.Unlock()
 	b.mu.Lock()
+	if p == nil && f.Method == "initialize" && f.ID != nil {
+		b.initID = string(f.ID)
+	}
 	valid := p == nil || b.peer == p
 	response := f.Method == "" && f.ID != nil
 	if response && valid {
@@ -160,6 +165,16 @@ func (b *bridge) downstream(line []byte) error {
 	}
 	b.mu.Lock()
 	if f.Method == "" && f.ID != nil {
+		// Some desktop clients omit the optional initialized notification.
+		// Match the actual server success, never an unrelated RPC or error.
+		if b.initID == string(f.ID) {
+			b.initID = ""
+			var reply struct{ Result json.RawMessage }
+			if b.ready != nil && json.Unmarshal(line, &reply) == nil && reply.Result != nil {
+				close(b.ready)
+				b.ready = nil
+			}
+		}
 		var key string
 		if json.Unmarshal(f.ID, &key) == nil && strings.HasPrefix(key, b.prefix) {
 			defer b.mu.Unlock()
@@ -252,17 +267,10 @@ func serve(ctx context.Context, l net.Listener, input io.WriteCloser, output io.
 	}()
 	stop := make(chan error, 2)
 	ready := make(chan struct{})
+	b.ready = ready
 	go func() {
-		var once sync.Once
 		stop <- scan(guiIn, func(line []byte) error {
-			if err := b.upstream(nil, line); err != nil {
-				return err
-			}
-			var f frame
-			if json.Unmarshal(line, &f) == nil && f.Method == "initialized" {
-				once.Do(func() { close(ready) })
-			}
-			return nil
+			return b.upstream(nil, line)
 		})
 	}()
 	go func() { stop <- scan(output, b.downstream) }()

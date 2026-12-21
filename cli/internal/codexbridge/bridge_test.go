@@ -107,3 +107,26 @@ func TestPeerReplaysActiveTurn(t *testing.T) {
 	require.NoError(t, json.NewDecoder(b).Decode(&msg))
 	require.Equal(t, "turn/started", msg.Method)
 }
+
+func TestBridgeReadyOnInitializeResult(t *testing.T) {
+	var input, gui bytes.Buffer
+	ready := make(chan struct{})
+	b := bridge{input: &input, desktop: &gui, ready: ready, prefix: "mux-"}
+	require.NoError(t, b.upstream(nil, []byte(`{"method":"initialize","id":1}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":2,"result":{}}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":1,"error":{"code":-1}}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":1,"result":{}}`)))
+	select {
+	case <-ready:
+		t.Fatal("unrelated or failed RPC enabled sharing")
+	default:
+	}
+	require.NoError(t, b.upstream(nil, []byte(`{"method":"initialize","id":"desktop"}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":"desktop","result":{"userAgent":"codex"}}`)))
+	select {
+	case <-ready:
+	default:
+		t.Fatal("waiting for optional initialized notification")
+	}
+	require.NoError(t, b.upstream(nil, []byte(`{"method":"initialized","params":{}}`)))
+}
