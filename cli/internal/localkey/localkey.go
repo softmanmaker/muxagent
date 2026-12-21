@@ -1,6 +1,6 @@
 // Package localkey provides OS keychain-backed local encryption key derivation.
 // It stores a random 32-byte master key in the OS secure storage (macOS Keychain /
-// Linux Secret Service) and derives domain-specific keys via HKDF.
+// Linux Secret Service / Windows Credential Manager) and derives domain-specific keys via HKDF.
 package localkey
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -22,6 +23,8 @@ const (
 	masterKeySize   = 32
 	fileBackendEnv  = "MUXAGENT_LOCALKEY_FILE"
 )
+
+type osKeychainBackend struct{ service string }
 
 type keychainBackend interface {
 	Get() (string, error)
@@ -82,9 +85,7 @@ func loadOrCreateMasterKey() (*[32]byte, error) {
 	}
 
 	if !backend.IsNotFound(err) {
-		return nil, fmt.Errorf("OS keychain unavailable: %w\n"+
-			"On macOS ensure Keychain Access is enabled. "+
-			"On Linux ensure a Secret Service provider (gnome-keyring, KeePassXC) is running.", err)
+		return nil, keychainError(err)
 	}
 
 	// Not found — generate new key
@@ -95,9 +96,7 @@ func loadOrCreateMasterKey() (*[32]byte, error) {
 
 	encoded := hex.EncodeToString(key[:])
 	if err := backend.Set(encoded); err != nil {
-		return nil, fmt.Errorf("OS keychain unavailable: %w\n"+
-			"On macOS ensure Keychain Access is enabled. "+
-			"On Linux ensure a Secret Service provider (gnome-keyring, KeePassXC) is running.", err)
+		return nil, keychainError(err)
 	}
 
 	return &key, nil
@@ -130,5 +129,20 @@ func defaultBackend() keychainBackend {
 	if path := strings.TrimSpace(os.Getenv(fileBackendEnv)); path != "" {
 		return &fileBackend{path: path}
 	}
-	return osKeychainBackend{}
+	return osKeychainBackend{service: keychainService}
+}
+
+func keychainError(err error) error {
+	var hint string
+	switch runtime.GOOS {
+	case "windows":
+		hint = "Check Windows Credential Manager and run MuxAgent under your signed-in Windows account."
+	case "darwin":
+		hint = "Ensure Keychain Access is enabled."
+	case "linux":
+		hint = "Ensure a Secret Service provider (gnome-keyring, KeePassXC) is running."
+	default:
+		hint = "This platform has no supported OS keychain."
+	}
+	return fmt.Errorf("OS keychain unavailable: %w\n%s", err, hint)
 }

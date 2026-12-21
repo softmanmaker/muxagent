@@ -1,12 +1,10 @@
-//go:build !darwin && !linux
+//go:build !darwin && !linux && !windows
 
 package localkey
 
 import "errors"
 
 var errUnsupportedPlatform = errors.New("OS keychain not supported on this platform")
-
-type osKeychainBackend struct{}
 
 func (osKeychainBackend) Get() (string, error) {
 	return "", errUnsupportedPlatform
