@@ -605,7 +605,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> _openExistingSession() async {
-    final hydrated = _chatCacheRepo.hydratedCacheForSession(sessionId);
+    _isRebuilding = true;
+    _attachSubscriptions();
+    final hydrated =
+        _chatCacheRepo.hydratedCacheForSession(sessionId) ??
+        await _chatCacheRepo.reloadHydratedSession(sessionId);
+    if (isClosed) return;
+    _isRebuilding = false;
     if (hydrated != null) {
       _applyHydratedCache(hydrated);
       _lastCacheEntry = hydrated.entry;
@@ -623,14 +629,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       _scheduleScrollStateSync();
     }
 
-    _attachSubscriptions();
     _syncSessionSnapshotFromRepository();
-    final refreshed = await _chatCacheRepo.reloadHydratedSession(sessionId);
-    if (refreshed != null) {
-      _lastCacheEntry = refreshed.entry;
-    } else {
-      _lastCacheEntry = await _chatCacheRepo.reloadSession(sessionId);
+    _lastCacheEntry =
+        hydrated?.entry ?? _chatCacheRepo.cacheForSession(sessionId);
+    for (final event in _rebuildBacklog) {
+      _handleEvent(event);
     }
+    _rebuildBacklog.clear();
 
     final needsRepair = _needsRepair(
       _lastCacheEntry,

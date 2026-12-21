@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
@@ -17,23 +19,6 @@ class SessionChatCacheRepository {
   @visibleForTesting
   Map<String, SessionChatCacheEntry> get cacheBySessionId =>
       Map.unmodifiable(_cacheBySessionId);
-
-  Future<void> init() async {
-    final db = await SessionDatabase.database;
-    final rows = await db.query(
-      SessionDatabase.sessionChatCacheTable,
-      orderBy: 'updated_at DESC',
-    );
-
-    _cacheBySessionId.clear();
-    for (final row in rows) {
-      final entry = SessionChatCacheEntry.fromDatabaseRow(row);
-      if (entry == null) {
-        continue;
-      }
-      _cacheBySessionId[entry.sessionId] = entry;
-    }
-  }
 
   SessionChatCacheEntry? cacheForSession(String sessionId) {
     return _cacheBySessionId[sessionId];
@@ -56,18 +41,47 @@ class SessionChatCacheRepository {
   }
 
   Future<SessionChatCacheEntry?> reloadSession(String sessionId) async {
-    final db = await SessionDatabase.database;
-    final rows = await db.query(
-      SessionDatabase.sessionChatCacheTable,
-      where: 'session_id = ?',
-      whereArgs: [sessionId],
-      limit: 1,
-    );
-    if (rows.isEmpty) {
-      _cacheBySessionId.remove(sessionId);
-      return null;
+    SessionChatCacheEntry? entry;
+    try {
+      final db = await SessionDatabase.database;
+      final row = await db.transaction((txn) async {
+        const table = SessionDatabase.sessionChatCacheTable;
+        final rows = await txn.rawQuery(
+          'SELECT session_id, machine_id, cache_state, cache_version, '
+          'last_applied_seq, updated_at FROM $table WHERE session_id = ?',
+          [sessionId],
+        );
+        if (rows.isEmpty) return null;
+        final result = Map<String, Object?>.of(rows.single);
+        // Android CursorWindow cannot return an arbitrarily large row.
+        // Slice bytes inside one snapshot and decode only after reassembly.
+        const chunkSize = 256 * 1024;
+        for (final field in [
+          'title',
+          'chat_state_json',
+          'config_snapshot_json',
+        ]) {
+          final bytes = BytesBuilder(copy: false);
+          while (true) {
+            final part = await txn.rawQuery(
+              'SELECT substr(CAST($field AS BLOB), ?, ?) AS data '
+              'FROM $table WHERE session_id = ?',
+              [bytes.length + 1, chunkSize, sessionId],
+            );
+            final data = part.single['data'] as Uint8List?;
+            if (data == null) break;
+            bytes.add(data);
+            if (data.length < chunkSize) break;
+          }
+          result[field] = utf8.decode(bytes.takeBytes());
+        }
+        return result;
+      });
+      if (row != null) entry = SessionChatCacheEntry.fromDatabaseRow(row);
+    } catch (error) {
+      // A damaged local snapshot can be rebuilt from the paired machine.
+      debugPrint('[ChatCache] Cannot read snapshot: ${error.runtimeType}');
     }
-    final entry = SessionChatCacheEntry.fromDatabaseRow(rows.first);
     if (entry == null) {
       _cacheBySessionId.remove(sessionId);
       return null;
@@ -150,71 +164,34 @@ class SessionChatCacheRepository {
     }
   }
 
-  Future<bool> markSessionCacheStale(String sessionId) async {
-    final existing = _cacheBySessionId[sessionId];
-    if (existing == null ||
-        existing.cacheState != SessionChatCacheState.ready ||
-        !existing.isRenderable ||
-        !existing.isNonEmpty) {
-      return false;
-    }
+  Future<bool> markSessionCacheStale(String sessionId) async =>
+      await _markStale('session_id', sessionId) > 0;
 
-    final updated = existing.copyWith(
-      cacheState: SessionChatCacheState.stale,
-      updatedAt: DateTime.now(),
-    );
-    _cacheBySessionId[sessionId] = updated;
-    _changes.add(sessionId);
+  Future<int> markMachineCachesStale(String machineId) =>
+      _markStale('machine_id', machineId);
 
+  // Invalidate unopened sessions too, without decoding or rewriting transcripts.
+  Future<int> _markStale(String column, String id) async {
     final db = await SessionDatabase.database;
-    await db.update(
-      SessionDatabase.sessionChatCacheTable,
-      updated.toDatabaseRow(),
-      where: 'session_id = ?',
-      whereArgs: [sessionId],
-    );
-    return true;
-  }
-
-  Future<int> markMachineCachesStale(String machineId) async {
     final now = DateTime.now();
-    final updatedEntries = <SessionChatCacheEntry>[];
-
-    for (final entry in _cacheBySessionId.values) {
-      if (entry.machineId != machineId) {
+    final count = await db.update(
+      SessionDatabase.sessionChatCacheTable,
+      {'cache_state': 'stale', 'updated_at': now.toIso8601String()},
+      where: '$column = ? AND cache_state = ?',
+      whereArgs: [id, 'ready'],
+    );
+    for (final entry in _cacheBySessionId.values.toList()) {
+      if ((column == 'session_id' ? entry.sessionId : entry.machineId) != id ||
+          entry.cacheState != SessionChatCacheState.ready) {
         continue;
       }
-      if (entry.cacheState != SessionChatCacheState.ready ||
-          !entry.isNonEmpty ||
-          !entry.isRenderable) {
-        continue;
-      }
-      updatedEntries.add(
-        entry.copyWith(cacheState: SessionChatCacheState.stale, updatedAt: now),
+      _cacheBySessionId[entry.sessionId] = entry.copyWith(
+        cacheState: SessionChatCacheState.stale,
+        updatedAt: now,
       );
-    }
-
-    if (updatedEntries.isEmpty) {
-      return 0;
-    }
-
-    final db = await SessionDatabase.database;
-    final batch = db.batch();
-    for (final entry in updatedEntries) {
-      batch.update(
-        SessionDatabase.sessionChatCacheTable,
-        entry.toDatabaseRow(),
-        where: 'session_id = ?',
-        whereArgs: [entry.sessionId],
-      );
-      _cacheBySessionId[entry.sessionId] = entry;
-    }
-    await batch.commit(noResult: true);
-
-    for (final entry in updatedEntries) {
       _changes.add(entry.sessionId);
     }
-    return updatedEntries.length;
+    return count;
   }
 
   void dispose() {

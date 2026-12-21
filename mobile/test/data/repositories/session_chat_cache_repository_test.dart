@@ -41,9 +41,31 @@ void main() {
       }
     });
 
+    test(
+      'reads large Unicode snapshots on demand and invalidates unopened chats',
+      () async {
+        final repo = SessionChatCacheRepository();
+        final text = '界🚀' * 350000;
+        await repo.upsert(
+          _entry(
+            sessionId: 'large',
+            machineId: 'mac',
+            cacheState: SessionChatCacheState.ready,
+            chatStateJson: {'payload': text},
+          ),
+        );
+        final reopened = SessionChatCacheRepository();
+        expect(reopened.cacheBySessionId, isEmpty);
+        expect(await reopened.markMachineCachesStale('mac'), 1);
+        expect(reopened.cacheBySessionId, isEmpty);
+        final entry = await reopened.reloadSession('large');
+        expect(entry?.chatStateJson['payload'], text);
+        expect(entry?.cacheState, SessionChatCacheState.stale);
+      },
+    );
+
     test('seedEmptyCache persists a non-renderable empty cache row', () async {
       final repository = SessionChatCacheRepository();
-      await repository.init();
 
       await repository.seedEmptyCache(
         sessionId: 'session-1',
@@ -58,7 +80,7 @@ void main() {
       expect(repository.renderableCacheForSession('session-1'), isNull);
 
       final reloaded = SessionChatCacheRepository();
-      await reloaded.init();
+      await reloaded.reloadSession('session-1');
       final restored = reloaded.cacheForSession('session-1');
       expect(restored, isNotNull);
       expect(restored?.title, 'Fresh Session');
@@ -68,7 +90,6 @@ void main() {
 
     test('persistSnapshot round-trips a hydrated chat cache', () async {
       final repository = SessionChatCacheRepository();
-      await repository.init();
       final chatState = ChatState(sessionId: 'session-1');
 
       chatState.finalizeMessage(
@@ -157,8 +178,6 @@ void main() {
     });
 
     test('hydrates legacy config snapshots that omit config ids', () async {
-      final repository = SessionChatCacheRepository();
-      await repository.init();
       final now = DateTime(2026, 1, 1, 0, 0);
 
       final db = await SessionDatabase.database;
@@ -200,7 +219,7 @@ void main() {
       });
 
       final reloaded = SessionChatCacheRepository();
-      await reloaded.init();
+      await reloaded.reloadSession('session-legacy');
 
       final hydrated = reloaded.hydratedCacheForSession('session-legacy');
       expect(hydrated, isNotNull);
@@ -218,8 +237,6 @@ void main() {
     test(
       'hydrates transcript even when config snapshot payload is invalid',
       () async {
-        final repository = SessionChatCacheRepository();
-        await repository.init();
         final now = DateTime(2026, 1, 1, 0, 0);
 
         final db = await SessionDatabase.database;
@@ -257,7 +274,7 @@ void main() {
         });
 
         final reloaded = SessionChatCacheRepository();
-        await reloaded.init();
+        await reloaded.reloadSession('session-invalid-config');
 
         final hydrated = reloaded.hydratedCacheForSession(
           'session-invalid-config',
@@ -276,7 +293,6 @@ void main() {
       'persistSnapshot keeps authoritative user message after optimistic replacement',
       () async {
         final repository = SessionChatCacheRepository();
-        await repository.init();
         final chatState = ChatState(sessionId: 'session-1');
 
         chatState.finalizeMessage(
@@ -339,7 +355,6 @@ void main() {
       'persistSnapshot keeps local optimistic user message before authoritative replay arrives',
       () async {
         final repository = SessionChatCacheRepository();
-        await repository.init();
         final chatState = ChatState(sessionId: 'session-1');
 
         chatState.finalizeMessage(
@@ -385,7 +400,6 @@ void main() {
       'markMachineCachesStale downgrades only ready non-empty caches',
       () async {
         final repository = SessionChatCacheRepository();
-        await repository.init();
 
         await repository.upsert(
           _entry(
@@ -444,7 +458,7 @@ void main() {
         );
 
         final reloaded = SessionChatCacheRepository();
-        await reloaded.init();
+        await reloaded.reloadSession('ready-chat');
         expect(
           reloaded.cacheForSession('ready-chat')?.cacheState,
           SessionChatCacheState.stale,
