@@ -234,8 +234,9 @@ class ChatScreen extends GetView<ChatViewModel> {
                                 ),
                               ),
                       );
-                      if (approval.id == approvalId)
+                      if (approval.id == approvalId) {
                         targetRow = messageWidgets.length;
+                      }
                       messageWidgets.add(
                         approval.id == approvalId
                             ? focus!.highlight(card)
@@ -262,11 +263,12 @@ class ChatScreen extends GetView<ChatViewModel> {
                       );
                     }
                     final itemCount = messageWidgets.length;
-                    if (targetRow != null)
+                    if (targetRow != null) {
                       focus!.reveal(
                         controller.scrollController,
                         itemCount - 1 - targetRow,
                       );
+                    }
 
                     if (itemCount == 0) {
                       return const SizedBox.expand();
@@ -450,6 +452,21 @@ class ChatScreen extends GetView<ChatViewModel> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              Obx(
+                () => IconButton(
+                  tooltip: Tx.chatRefresh.tr,
+                  onPressed: controller.canRefreshHistory
+                      ? () => controller.refreshHistory()
+                      : null,
+                  color: AppTheme.textTertiary,
+                  icon: controller.refreshingHistory.value
+                      ? const SizedBox.square(
+                          dimension: 17,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 20),
                 ),
               ),
               SizedBox(

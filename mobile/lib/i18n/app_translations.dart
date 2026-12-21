@@ -216,6 +216,10 @@ const _enUS = <String, String>{
   Tx.sttNotConfigured:
       'Speech-to-text is not configured. Go to Settings → Speech to Text to set it up.',
   Tx.sessionSettingsTitle: 'Session Settings',
+  Tx.reasoningEffort: 'Reasoning effort',
+  Tx.fastUnavailable: 'Fast unavailable',
+  Tx.modelOptionsCached: 'Cached model list',
+  Tx.modelOptionsFailed: 'Could not sync settings',
   Tx.sessionSettingsModel: 'Model',
   Tx.sessionSettingsCostTokens: 'Cost & Tokens',
   Tx.sessionSettingsContextWindow: 'Context Window',
@@ -239,6 +243,12 @@ const _enUS = <String, String>{
       'This session is missing runtime metadata. Re-attach it from the CLI and try again.',
   Tx.chatRestoreMissingCwd:
       'This session is missing working directory metadata. Re-attach it from the CLI and try again.',
+  Tx.chatRefresh: 'Refresh conversation',
+  Tx.chatForceRefresh: 'Force refresh history',
+  Tx.chatForceRefreshHint:
+      'Reload the entire conversation from the computer to repair missing messages.',
+  Tx.chatRefreshDone: 'Conversation refreshed',
+  Tx.chatRefreshFailed: 'Refresh failed. Try again.',
   Tx.chatRefreshingHistory:
       'Refreshing chat history. Actions are temporarily disabled.',
   Tx.chatCachedHistory:
@@ -501,6 +511,10 @@ const _zhCN = <String, String>{
   Tx.sttNoAudioPermissionSettings: '未捕获到音频。请确认应用在设置中已授予麦克风权限。',
   Tx.sttNotConfigured: '语音转文字尚未配置。请前往设置 → 语音转文字进行设置。',
   Tx.sessionSettingsTitle: '会话设置',
+  Tx.reasoningEffort: '思考强度',
+  Tx.fastUnavailable: '当前模型或运行时不支持 Fast',
+  Tx.modelOptionsCached: '正在使用缓存的模型列表',
+  Tx.modelOptionsFailed: '设置同步失败，请刷新重试',
   Tx.sessionSettingsModel: '模型',
   Tx.sessionSettingsCostTokens: '费用与 Token 数',
   Tx.sessionSettingsContextWindow: '上下文窗口',
@@ -519,6 +533,11 @@ const _zhCN = <String, String>{
   Tx.chatRestoreMissingBoth: '此会话缺少运行时和工作目录元数据。请从 CLI 重新附加后再试。',
   Tx.chatRestoreMissingRuntime: '此会话缺少运行时元数据。请从 CLI 重新附加后再试。',
   Tx.chatRestoreMissingCwd: '此会话缺少工作目录元数据。请从 CLI 重新附加后再试。',
+  Tx.chatRefresh: '刷新会话',
+  Tx.chatForceRefresh: '强制刷新会话',
+  Tx.chatForceRefreshHint: '从电脑重新获取整个会话，修复本地缺失的消息。',
+  Tx.chatRefreshDone: '会话已刷新',
+  Tx.chatRefreshFailed: '刷新失败，请重试',
   Tx.chatRefreshingHistory: '正在刷新对话历史，操作暂时不可用。',
   Tx.chatCachedHistory: '正在显示缓存的对话历史。重新连接后可继续对话。',
   Tx.chatTypeMessage: '输入消息...',
@@ -781,6 +800,10 @@ const _jaJP = <String, String>{
   Tx.sttNoAudioPermissionSettings: '音声を取得できませんでした。設定でアプリにマイク権限があるか確認してください。',
   Tx.sttNotConfigured: '音声文字起こしは未設定です。設定 → 音声を文字起こし で設定してください。',
   Tx.sessionSettingsTitle: 'セッション設定',
+  Tx.reasoningEffort: '推論の強度',
+  Tx.fastUnavailable: 'Fast は利用できません',
+  Tx.modelOptionsCached: 'キャッシュ済みのモデル一覧',
+  Tx.modelOptionsFailed: '設定の同期に失敗しました',
   Tx.sessionSettingsModel: 'モデル',
   Tx.sessionSettingsCostTokens: 'コストとトークン',
   Tx.sessionSettingsContextWindow: 'コンテキストウィンドウ',
@@ -802,6 +825,11 @@ const _jaJP = <String, String>{
       'このセッションには runtime のメタデータがありません。CLI から再アタッチして再試行してください。',
   Tx.chatRestoreMissingCwd:
       'このセッションには作業ディレクトリのメタデータがありません。CLI から再アタッチして再試行してください。',
+  Tx.chatRefresh: '会話を更新',
+  Tx.chatForceRefresh: '履歴を強制更新',
+  Tx.chatForceRefreshHint: 'パソコンから会話全体を再取得し、欠けたメッセージを復元します。',
+  Tx.chatRefreshDone: '会話を更新しました',
+  Tx.chatRefreshFailed: '更新に失敗しました。もう一度お試しください。',
   Tx.chatRefreshingHistory: 'チャット履歴を更新中です。操作は一時的に無効です。',
   Tx.chatCachedHistory: 'キャッシュされた履歴を表示しています。再接続するとこの会話を続けられます。',
   Tx.chatTypeMessage: 'メッセージを入力...',
@@ -1062,6 +1090,10 @@ const _koKR = <String, String>{
       '오디오를 캡처하지 못했습니다. 설정에서 앱의 마이크 권한이 허용되었는지 확인하세요.',
   Tx.sttNotConfigured: '음성 텍스트 변환이 구성되지 않았습니다. 설정 → 음성 텍스트 변환에서 설정하세요.',
   Tx.sessionSettingsTitle: '세션 설정',
+  Tx.reasoningEffort: '추론 강도',
+  Tx.fastUnavailable: 'Fast 사용 불가',
+  Tx.modelOptionsCached: '캐시된 모델 목록',
+  Tx.modelOptionsFailed: '설정 동기화 실패',
   Tx.sessionSettingsModel: '모델',
   Tx.sessionSettingsCostTokens: '비용 및 토큰',
   Tx.sessionSettingsContextWindow: '컨텍스트 윈도우',
@@ -1083,6 +1115,11 @@ const _koKR = <String, String>{
       '이 세션에는 런타임 메타데이터가 없습니다. CLI에서 다시 연결한 다음 다시 시도하세요.',
   Tx.chatRestoreMissingCwd:
       '이 세션에는 작업 디렉터리 메타데이터가 없습니다. CLI에서 다시 연결한 다음 다시 시도하세요.',
+  Tx.chatRefresh: '대화 새로고침',
+  Tx.chatForceRefresh: '기록 강제 새로고침',
+  Tx.chatForceRefreshHint: '컴퓨터에서 전체 대화를 다시 불러와 누락된 메시지를 복구합니다.',
+  Tx.chatRefreshDone: '대화를 새로고침했습니다',
+  Tx.chatRefreshFailed: '새로고침에 실패했습니다. 다시 시도하세요.',
   Tx.chatRefreshingHistory: '채팅 기록을 새로 고치는 중입니다. 작업은 잠시 비활성화됩니다.',
   Tx.chatCachedHistory: '캐시된 기록을 보여주는 중입니다. 다시 연결하면 대화를 이어갈 수 있습니다.',
   Tx.chatTypeMessage: '메시지를 입력하세요...',
@@ -1362,6 +1399,10 @@ const _esES = <String, String>{
   Tx.sttNotConfigured:
       'El reconocimiento de voz no está configurado. Ve a Ajustes → Reconocimiento de voz para configurarlo.',
   Tx.sessionSettingsTitle: 'Ajustes de sesión',
+  Tx.reasoningEffort: 'Esfuerzo de razonamiento',
+  Tx.fastUnavailable: 'Fast no disponible',
+  Tx.modelOptionsCached: 'Lista de modelos en caché',
+  Tx.modelOptionsFailed: 'Error al sincronizar ajustes',
   Tx.sessionSettingsModel: 'Modelo',
   Tx.sessionSettingsCostTokens: 'Coste y tokens',
   Tx.sessionSettingsContextWindow: 'Ventana de contexto',
@@ -1386,6 +1427,12 @@ const _esES = <String, String>{
       'A esta sesión le faltan los metadatos de runtime. Vuelve a vincularla desde el CLI e inténtalo de nuevo.',
   Tx.chatRestoreMissingCwd:
       'A esta sesión le faltan los metadatos del directorio de trabajo. Vuelve a vincularla desde el CLI e inténtalo de nuevo.',
+  Tx.chatRefresh: 'Actualizar conversación',
+  Tx.chatForceRefresh: 'Forzar actualización',
+  Tx.chatForceRefreshHint:
+      'Vuelve a cargar toda la conversación desde el equipo para recuperar mensajes.',
+  Tx.chatRefreshDone: 'Conversación actualizada',
+  Tx.chatRefreshFailed: 'Error al actualizar. Inténtalo de nuevo.',
   Tx.chatRefreshingHistory:
       'Actualizando el historial del chat. Las acciones están temporalmente deshabilitadas.',
   Tx.chatCachedHistory:
@@ -1676,6 +1723,10 @@ const _frFR = <String, String>{
   Tx.sttNotConfigured:
       "La transcription vocale n'est pas configurée. Allez dans Paramètres → Transcription vocale pour la configurer.",
   Tx.sessionSettingsTitle: "Paramètres de session",
+  Tx.reasoningEffort: 'Effort de raisonnement',
+  Tx.fastUnavailable: 'Fast indisponible',
+  Tx.modelOptionsCached: 'Modèles en cache',
+  Tx.modelOptionsFailed: 'Échec de la synchronisation',
   Tx.sessionSettingsModel: "Modèle",
   Tx.sessionSettingsCostTokens: "Coût et tokens",
   Tx.sessionSettingsContextWindow: "Fenêtre de contexte",
@@ -1700,6 +1751,12 @@ const _frFR = <String, String>{
       "Cette session manque des métadonnées de runtime. Rattachez-la depuis le CLI puis réessayez.",
   Tx.chatRestoreMissingCwd:
       "Cette session manque des métadonnées de répertoire de travail. Rattachez-la depuis le CLI puis réessayez.",
+  Tx.chatRefresh: 'Actualiser la conversation',
+  Tx.chatForceRefresh: 'Forcer la mise à jour',
+  Tx.chatForceRefreshHint:
+      'Recharger toute la conversation depuis l’ordinateur pour récupérer les messages manquants.',
+  Tx.chatRefreshDone: 'Conversation actualisée',
+  Tx.chatRefreshFailed: 'Échec de la mise à jour. Réessayez.',
   Tx.chatRefreshingHistory:
       "Actualisation de l'historique de chat. Les actions sont temporairement désactivées.",
   Tx.chatCachedHistory:
@@ -1988,6 +2045,10 @@ const _deDE = <String, String>{
   Tx.sttNotConfigured:
       'Sprache zu Text ist nicht konfiguriert. Gehe zu Einstellungen → Sprache zu Text, um es einzurichten.',
   Tx.sessionSettingsTitle: 'Sitzungseinstellungen',
+  Tx.reasoningEffort: 'Denkaufwand',
+  Tx.fastUnavailable: 'Fast nicht verfügbar',
+  Tx.modelOptionsCached: 'Modelle aus dem Cache',
+  Tx.modelOptionsFailed: 'Synchronisierung fehlgeschlagen',
   Tx.sessionSettingsModel: 'Modell',
   Tx.sessionSettingsCostTokens: 'Kosten & Token',
   Tx.sessionSettingsContextWindow: 'Kontextfenster',
@@ -2012,6 +2073,13 @@ const _deDE = <String, String>{
       'Diese Sitzung hat keine Runtime-Metadaten. Verknüpfe sie erneut über das CLI und versuche es noch einmal.',
   Tx.chatRestoreMissingCwd:
       'Diese Sitzung hat keine Arbeitsverzeichnis-Metadaten. Verknüpfe sie erneut über das CLI und versuche es noch einmal.',
+  Tx.chatRefresh: 'Chat aktualisieren',
+  Tx.chatForceRefresh: 'Aktualisierung erzwingen',
+  Tx.chatForceRefreshHint:
+      'Den gesamten Chat vom Computer neu laden, um fehlende Nachrichten wiederherzustellen.',
+  Tx.chatRefreshDone: 'Chat aktualisiert',
+  Tx.chatRefreshFailed:
+      'Aktualisierung fehlgeschlagen. Bitte erneut versuchen.',
   Tx.chatRefreshingHistory:
       'Chat-Verlauf wird aktualisiert. Aktionen sind vorübergehend deaktiviert.',
   Tx.chatCachedHistory:
@@ -2295,6 +2363,10 @@ const _ptBR = <String, String>{
   Tx.sttNotConfigured:
       'Fala para texto ainda não está configurado. Acesse Configurações → Fala para texto para configurar.',
   Tx.sessionSettingsTitle: 'Configurações da sessão',
+  Tx.reasoningEffort: 'Esforço de raciocínio',
+  Tx.fastUnavailable: 'Fast indisponível',
+  Tx.modelOptionsCached: 'Lista de modelos em cache',
+  Tx.modelOptionsFailed: 'Falha ao sincronizar ajustes',
   Tx.sessionSettingsModel: 'Modelo',
   Tx.sessionSettingsCostTokens: 'Custo e tokens',
   Tx.sessionSettingsContextWindow: 'Janela de contexto',
@@ -2319,6 +2391,12 @@ const _ptBR = <String, String>{
       'Esta sessão não tem metadados de runtime. Reconecte pelo CLI e tente novamente.',
   Tx.chatRestoreMissingCwd:
       'Esta sessão não tem metadados de diretório de trabalho. Reconecte pelo CLI e tente novamente.',
+  Tx.chatRefresh: 'Atualizar conversa',
+  Tx.chatForceRefresh: 'Forçar atualização',
+  Tx.chatForceRefreshHint:
+      'Recarregue toda a conversa do computador para recuperar mensagens ausentes.',
+  Tx.chatRefreshDone: 'Conversa atualizada',
+  Tx.chatRefreshFailed: 'Falha ao atualizar. Tente novamente.',
   Tx.chatRefreshingHistory:
       'Atualizando o histórico do chat. As ações estão temporariamente desativadas.',
   Tx.chatCachedHistory:

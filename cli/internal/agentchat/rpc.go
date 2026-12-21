@@ -115,6 +115,27 @@ func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (an
 			return nil, "invalid setMode params: " + err.Error()
 		}
 		return s.SetMode(ctx, params)
+	case "session.modelOptions":
+		var params struct {
+			SessionID string
+			Force     bool
+		}
+		if json.Unmarshal(payload.Params, &params) != nil || params.SessionID == "" {
+			return nil, "invalid session"
+		}
+		provider, ok := s.runtime.(interface {
+			ModelOptions(context.Context, string, bool) ([]acpprotocol.SessionConfigOption, error)
+		})
+		if !ok {
+			return nil, "model options unavailable"
+		}
+		return s.withSessionMutation(params.SessionID, func() (any, string) {
+			opts, err := provider.ModelOptions(ctx, params.SessionID, params.Force)
+			if err != nil {
+				return nil, err.Error()
+			}
+			return acpprotocol.SetSessionConfigOptionResponse{ConfigOptions: opts}, ""
+		})
 	case "session.setConfigOption":
 		params, err := appwire.DecodeSetConfigOptionParams(payload.Params)
 		if err != nil {

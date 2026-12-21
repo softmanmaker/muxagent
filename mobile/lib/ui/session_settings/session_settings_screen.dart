@@ -8,6 +8,7 @@ import '../../domain/model_info.dart';
 import '../../domain/usage_info.dart';
 import '../../i18n/tx.dart';
 import '../chat/chat_viewmodel.dart';
+import 'session_settings_viewmodel.dart';
 
 class SessionSettingsScreen extends StatelessWidget {
   const SessionSettingsScreen({super.key});
@@ -17,6 +18,7 @@ class SessionSettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final chatVm = Get.find<ChatViewModel>();
+    Get.find<SessionSettingsViewModel>();
 
     return Scaffold(
       backgroundColor: AppTheme.background,
@@ -27,6 +29,19 @@ class SessionSettingsScreen extends StatelessWidget {
             child: Obx(() {
               final models = chatVm.availableModels.toList();
               final current = chatVm.currentModel.value;
+              final codex = chatVm.runtimeId.value == 'codex';
+              final fast = chatVm.codexOptions['fast'];
+              final effort = chatVm.codexOptions['reasoning_effort'];
+              final levels = effort?.options.flatten();
+              final supportsFast =
+                  fast?.options.flatten().any(
+                    (option) => option.value == 'on',
+                  ) ??
+                  false;
+              final busy = chatVm.optionsBusy.value;
+              final enabled = !busy && chatVm.canMutateSession;
+              final cached =
+                  chatVm.codexOptions['model']?.meta?['cached'] == true;
               // Touch usageVersion so Obx rebuilds when usage changes.
               chatVm.usageVersion.value;
               final usage = chatVm.usageInfo;
@@ -34,12 +49,80 @@ class SessionSettingsScreen extends StatelessWidget {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 children: [
-                  _sectionLabel(Tx.sessionSettingsModel.tr),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _sectionLabel(Tx.sessionSettingsModel.tr),
+                      ),
+                      if (codex && busy)
+                        const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else if (codex)
+                        IconButton(
+                          tooltip: MaterialLocalizations.of(
+                            context,
+                          ).refreshIndicatorSemanticLabel,
+                          icon: const Icon(Icons.refresh),
+                          onPressed: () =>
+                              chatVm.refreshModelOptions(force: true),
+                        ),
+                    ],
+                  ),
+                  if (codex && (cached || chatVm.optionsFailed.value))
+                    Text(
+                      chatVm.optionsFailed.value
+                          ? Tx.modelOptionsFailed.tr
+                          : Tx.modelOptionsCached.tr,
+                    ),
+                  if (codex)
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Fast'),
+                      subtitle: Text(
+                        supportsFast
+                            ? fast?.description ?? ''
+                            : Tx.fastUnavailable.tr,
+                      ),
+                      value: supportsFast && fast?.currentValue == 'on',
+                      onChanged: enabled && supportsFast
+                          ? (value) => chatVm.refreshModelOptions(
+                              key: 'fast',
+                              value: value ? 'on' : 'off',
+                            )
+                          : null,
+                    ),
+                  if (codex && levels != null && levels.isNotEmpty)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _sectionLabel(Tx.reasoningEffort.tr),
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final level in levels)
+                              ChoiceChip(
+                                label: Text(level.name),
+                                selected: effort?.currentValue == level.value,
+                                onSelected: enabled
+                                    ? (_) => chatVm.refreshModelOptions(
+                                        key: 'reasoning_effort',
+                                        value: level.value,
+                                      )
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   _buildModelSection(
                     models: models,
                     current: current,
-                    onSelect: (value) => chatVm.changeModel(value),
+                    onSelect: (value) {
+                      if (enabled) chatVm.changeModel(value);
+                    },
                   ),
                   const SizedBox(height: 16),
                   _sectionLabel(Tx.sessionSettingsCostTokens.tr),
@@ -49,6 +132,22 @@ class SessionSettingsScreen extends StatelessWidget {
                   _sectionLabel(Tx.sessionSettingsContextWindow.tr),
                   const SizedBox(height: 8),
                   _buildContextCard(usage),
+                  const SizedBox(height: 24),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(Tx.chatForceRefresh.tr),
+                    subtitle: Text(Tx.chatForceRefreshHint.tr),
+                    enabled: chatVm.canForceRefreshHistory,
+                    trailing: chatVm.refreshingHistory.value
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync),
+                    onTap: chatVm.canForceRefreshHistory
+                        ? () => chatVm.refreshHistory(force: true)
+                        : null,
+                  ),
                 ],
               );
             }),

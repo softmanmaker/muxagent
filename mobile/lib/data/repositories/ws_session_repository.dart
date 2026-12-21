@@ -428,6 +428,25 @@ class WsSessionRepository {
     }
   }
 
+  Future<List<AcpSessionConfigOptionDto>> modelOptions({
+    required String machineId,
+    required String sessionId,
+    required bool force,
+  }) {
+    return _relay.callRpcDecoded<List<AcpSessionConfigOptionDto>>(
+      machineId: machineId,
+      method: 'session.modelOptions',
+      params: {'sessionId': sessionId, 'force': force},
+      decode: (json) => (json['configOptions'] as List)
+          .map(
+            (item) => AcpSessionConfigOptionDto.fromJson(
+              item as Map<String, dynamic>,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<void> setConfigOption({
     required String machineId,
     required String sessionId,

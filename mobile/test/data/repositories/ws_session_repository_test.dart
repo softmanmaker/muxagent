@@ -43,6 +43,51 @@ class FakeRelayWsClient extends RelayWsClient {
 
 void main() {
   group('WsSessionRepository typed RPC helpers', () {
+    test(
+      'model options preserve new models, tiers and reasoning values',
+      () async {
+        final relay = FakeRelayWsClient(
+          nextPayload: {
+            'result': {
+              'configOptions': [
+                for (final entry in {
+                  'model': 'future-model',
+                  'reasoning_effort': 'future-level',
+                  'fast': 'on',
+                }.entries)
+                  {
+                    'id': entry.key,
+                    'category': entry.key,
+                    'type': 'select',
+                    'name': entry.key,
+                    'currentValue': entry.value,
+                    '_meta': {'cached': true},
+                    'options': [
+                      {'name': entry.value, 'value': entry.value},
+                    ],
+                  },
+              ],
+            },
+          },
+        );
+        final repo = WsSessionRepository(
+          relay: relay,
+          sessions: SessionManager(),
+        );
+        final options = await repo.modelOptions(
+          machineId: 'machine-1',
+          sessionId: 'sid',
+          force: true,
+        );
+        expect(relay.lastMethod, 'session.modelOptions');
+        expect(relay.lastParams, {'sessionId': 'sid', 'force': true});
+        expect(options.first.meta?['cached'], isTrue);
+        expect(options.first.options.flatten().single.value, 'future-model');
+        expect(options[1].currentValue, 'future-level');
+        expect(options.last.currentValue, 'on');
+      },
+    );
+
     test('listRuntimes sends runtime.list and parses DTO', () async {
       final relay = FakeRelayWsClient(
         nextPayload: {

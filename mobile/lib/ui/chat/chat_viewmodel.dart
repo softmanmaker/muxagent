@@ -15,6 +15,7 @@ import '../../data/repositories/session_chat_cache_dto.dart';
 import '../../data/repositories/session_chat_cache_repository.dart';
 import '../../data/repositories/ws_session_repository.dart';
 import '../../data/services/ws/event_envelope_parser.dart';
+import '../../data/services/ws/models/acp_session_models.dart';
 import '../../data/services/ws/session_config_mapper.dart';
 import '../../data/services/ws/transport_error_classifier.dart';
 import '../../domain/approval.dart';
@@ -419,7 +420,22 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   bool _isRebuilding = false;
   final _rebuildBacklog = <AgentEvent>[];
   SessionChatCacheEntry? _lastCacheEntry;
-  Future<void>? _sessionLoadFuture;
+  Future<bool>? _sessionLoadFuture;
+  final refreshingHistory = false.obs;
+  bool get canRefreshHistory =>
+      !refreshingHistory.value &&
+      !isLoading.value &&
+      !isRecoveringAfterReconnect.value &&
+      currentTransportState == ConnState.connected &&
+      !takenOver;
+
+  bool get canForceRefreshHistory =>
+      canRefreshHistory && _canRepairSession() && !isPromptPending.value;
+
+  // Both recoverMachine and its broadcast deliver the same result. A gap
+  // must trigger one session.load, even when the user requested recovery.
+  ReconnectRecoveryResult? _lastRecovery;
+  Future<void>? _applyingRecovery;
   bool _pendingTranscriptRepair = false;
   bool _pendingReconnectFallback = false;
   int _visibleTranscriptWatermark = 0;
@@ -532,7 +548,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _recoverySub = _recovery.recoveries
         .where((result) => result.machineId == machineId)
         .listen((result) {
-          unawaited(_handleRecoveryNotification(result));
+          unawaited(_acceptRecovery(result));
         });
   }
 
@@ -561,6 +577,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     if (previous != ConnState.connected) {
       _syncSessionSnapshotFromRepository();
       await _maybeRunQueuedReconnectFallback();
+      if (codexOptions.isNotEmpty || optionsFailed.value) {
+        unawaited(refreshModelOptions());
+      }
       _maybeSendInitialPrompt();
     }
   }
@@ -733,6 +752,45 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     approvals.value = Map.from(chatState.approvals);
   }
 
+  Future<void> _acceptRecovery(ReconnectRecoveryResult result) {
+    if (identical(result, _lastRecovery)) return _applyingRecovery!;
+    _lastRecovery = result;
+    return _applyingRecovery = _handleRecoveryNotification(result);
+  }
+
+  Future<void> refreshHistory({bool force = false}) async {
+    if (force ? !canForceRefreshHistory : !canRefreshHistory) return;
+    refreshingHistory.value = true;
+    try {
+      if (force) {
+        // Always request a full scoped replay, even with a ready cache and
+        // unchanged transcript watermark. Keep the current view until valid.
+        final ok = await _performSessionLoad(preserveVisible: true);
+        if (!ok || isClosed) return;
+        _pendingReconnectFallback = false;
+        unawaited(_refreshSessionConfigInBackground());
+      } else {
+        final result = await _recovery.recoverMachine(machineId);
+        if (isClosed) return;
+        await _acceptRecovery(result);
+        final recovered = switch (result.transcript) {
+          TranscriptRecoveryState.complete => true,
+          TranscriptRecoveryState.fallbackNeeded =>
+            !_pendingTranscriptRepair && !_pendingReconnectFallback,
+          _ => false,
+        };
+        if (!result.sessionReady || !recovered) {
+          throw StateError('History sync incomplete');
+        }
+      }
+      if (!isClosed) AppToast.show(Tx.chatRefreshDone.tr);
+    } catch (error) {
+      if (!isClosed) AppToast.show(Tx.chatRefreshFailed.tr);
+    } finally {
+      refreshingHistory.value = false;
+    }
+  }
+
   // MainShell owns retries for every paired machine, including off-screen chats.
   // A complete machine recovery only needs repo-derived UI refresh. Any
   // fallback-needed transcript recovery escalates to active-session replay via
@@ -753,8 +811,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _syncSessionSnapshotFromRepository(
       applyPendingTruth: result.knownSessionsOk || result.statusesOk,
     );
-    if (result.transcript == TranscriptRecoveryState.fallbackNeeded)
+    if (result.transcript == TranscriptRecoveryState.fallbackNeeded) {
       _hasSeenDisconnect = true;
+    }
     if (!_hasSeenDisconnect) return;
 
     if (result.transcript == TranscriptRecoveryState.skipped) {
@@ -949,7 +1008,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     isCancelingRun.value = false;
   }
 
-  Future<void> _performSessionLoad({required bool preserveVisible}) async {
+  Future<bool> _performSessionLoad({required bool preserveVisible}) async {
     final inFlight = _sessionLoadFuture;
     if (inFlight != null) {
       return inFlight;
@@ -957,15 +1016,14 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
 
     final future = _runSessionLoad(preserveVisible: preserveVisible);
     _sessionLoadFuture = future;
-    future.whenComplete(() {
-      if (identical(_sessionLoadFuture, future)) {
-        _sessionLoadFuture = null;
-      }
-    });
-    return future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_sessionLoadFuture, future)) _sessionLoadFuture = null;
+    }
   }
 
-  Future<void> _runSessionLoad({required bool preserveVisible}) async {
+  Future<bool> _runSessionLoad({required bool preserveVisible}) async {
     final loadToken = ++_recoveryEpoch;
     final loadRuntime = runtimeId.value.trim();
     final loadCwd = effectiveCwd.value.trim();
@@ -1016,6 +1074,14 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         );
       }
 
+      if (isClosed || loadToken != _recoveryEpoch) return false;
+      if (!response.app.replay.complete) {
+        throw StateError('session.load replay incomplete');
+      }
+
+      final replayState = _buildChatStateFromScopedReplay(
+        response.app.replay.events,
+      );
       final loadedRuntime = response.app.runtime;
       final loadedCwd = response.app.cwd.isNotEmpty
           ? response.app.cwd
@@ -1037,15 +1103,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         baselineConfigRevision: baselineConfigRevision,
         configSnapshot: snapshot,
       );
+      if (isClosed || loadToken != _recoveryEpoch) return false;
       _syncSessionSnapshotFromRepository(applyPendingTruth: true);
 
-      if (!response.app.replay.complete) {
-        throw StateError('session.load replay incomplete');
-      }
-
-      final replayState = _buildChatStateFromScopedReplay(
-        response.app.replay.events,
-      );
       for (final event in _rebuildBacklog) {
         _applyTranscriptEventToState(
           event,
@@ -1063,6 +1123,10 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       }
 
       chatState.replaceWith(replayState);
+      // Events arriving while the cache write awaits must go straight
+      // into the replaced state, not into a backlog about to be cleared.
+      _rebuildBacklog.clear();
+      _isRebuilding = false;
       _visibleTranscriptWatermark = _rebuildTranscriptWatermark;
       _syncVisibleStateFromChatState();
       _syncSessionSnapshotFromRepository();
@@ -1073,11 +1137,20 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         uiMode.value = ChatUiMode.normal;
         isLoading.value = false;
       }
+      return true;
     } catch (e) {
-      if (shouldToastSessionLoadError(
-        error: e,
-        preserveVisible: preserveVisible,
-      )) {
+      if (isClosed || loadToken != _recoveryEpoch) return false;
+      if (preserveVisible && _rebuildBacklog.isNotEmpty) {
+        _isRebuilding = false;
+        for (final event in _rebuildBacklog) {
+          _handleEvent(event);
+        }
+      }
+      if (refreshingHistory.value ||
+          shouldToastSessionLoadError(
+            error: e,
+            preserveVisible: preserveVisible,
+          )) {
         AppToast.show(
           restoreUnavailableCopy(
             runtime: loadRuntime,
@@ -1102,6 +1175,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         );
         uiMode.value = ChatUiMode.unsupported;
       }
+      return false;
     } finally {
       _isRebuilding = false;
       _rebuildTranscriptWatermark = 0;
@@ -1149,6 +1223,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         payload,
         machineId: machineId,
       );
+      if (event.sessionId != sessionId) {
+        throw const FormatException('Replay event belongs to another session');
+      }
       _applyTranscriptEventToState(
         event,
         target,
@@ -1395,9 +1472,59 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
+  final codexOptions = <String, AcpSessionConfigOptionDto>{}.obs;
+  final optionsBusy = false.obs;
+  final optionsFailed = false.obs;
+
+  Future<void> refreshModelOptions({
+    bool force = false,
+    String? key,
+    String? value,
+  }) async {
+    if (runtimeId.value != 'codex' || optionsBusy.value) return;
+    optionsBusy.value = true;
+    optionsFailed.value = false;
+    try {
+      if (key != null && value != null) {
+        if (!canMutateSession) return;
+        await _wsRepo.setConfigOption(
+          machineId: machineId,
+          sessionId: sessionId,
+          configId: key,
+          value: value,
+        );
+      }
+      final options = await _wsRepo.modelOptions(
+        machineId: machineId,
+        sessionId: sessionId,
+        force: force,
+      );
+      if (isClosed) return;
+      final snapshot = SessionConfigMapper.snapshotFromConfigOptions(
+        runtimeId: runtimeId.value,
+        configOptions: options,
+      );
+      if (snapshot.modelConfigId != null) {
+        availableModels.value = snapshot.availableModels;
+        currentModel.value = snapshot.currentModel ?? '';
+        modelConfigId.value = snapshot.modelConfigId!;
+      }
+      codexOptions.assignAll({for (final o in options) o.id: o});
+    } catch (_) {
+      optionsFailed.value = true;
+      codexOptions.clear();
+    } finally {
+      optionsBusy.value = false;
+    }
+  }
+
   Future<void> changeModel(String value) async {
     if (!canMutateSession) return;
     if (value == currentModel.value) return;
+    if (codexOptions.containsKey('model')) {
+      await refreshModelOptions(key: 'model', value: value);
+      return;
+    }
     final configId = modelConfigId.value;
     if (configId.isEmpty) return;
 

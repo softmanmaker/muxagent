@@ -11,6 +11,12 @@ class SessionSettingsViewModel extends GetxController {
     _chatVm = Get.find<ChatViewModel>();
   }
 
+  @override
+  void onReady() {
+    super.onReady();
+    _chatVm.refreshModelOptions();
+  }
+
   String? get currentModel => _chatVm.currentModel.value;
   String get modelConfigId => _chatVm.modelConfigId.value;
   List get availableModels => _chatVm.availableModels;

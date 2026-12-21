@@ -617,6 +617,16 @@ func (m *Manager) SetConfigOption(ctx context.Context, sessionID string, configI
 	if err := client.SetConfigOption(ctx, sessionID, configID, value); err != nil {
 		return err
 	}
+	// Persist the effective values and the separate Fast preference together
+	// before acknowledging the mutation, including a model change.
+	if native, ok := client.(*acp.Codex); ok {
+		opts, err := native.CurrentOptions(sessionID)
+		if err != nil {
+			return err
+		}
+		m.persistSessionSnapshot(sessionID, config.RuntimeCodex, "", opts)
+		return nil
+	}
 	m.updateSessionSnapshot(sessionID, func(snapshot *sessionSnapshot) bool {
 		next, changed := updateConfigOptionCurrentValue(
 			snapshot.ConfigOptions,
@@ -693,6 +703,21 @@ func (m *Manager) ensureRuntime(ctx context.Context, runtimeID string, startupCW
 		return rt.client, rid, nil
 	}
 
+	if rid == config.RuntimeCodex && !config.IsRuntimeCommandOverridden(rid) {
+		for _, path := range acp.CodexCommands(ctx, rt.settings.Env) {
+			native := acp.NewCodex(acp.Config{RuntimeID: string(rid), Command: path, CWD: selectRuntimeStartupCWD(rt.settings.CWD, startupCWD), Env: rt.settings.Env}, func(id string) []acpprotocol.SessionConfigOption {
+				snap, _ := m.sessionSnapshot(rid, id)
+				return snap.ConfigOptions
+			})
+			if err := native.Start(ctx); err == nil {
+				rt.client = native
+				go m.forwardEvents(native.Events())
+				return native, rid, nil
+			} else {
+				log.Printf("[runtime] native Codex unsupported, using ACP: %v", err)
+			}
+		}
+	}
 	settings, err := m.resolveSettings(rid, rt.settings, startupCWD)
 	if err != nil {
 		return nil, "", err
@@ -1902,4 +1927,37 @@ func looksLikeOpenCodeBinary(command string) bool {
 
 func stringPtr(value string) *string {
 	return &value
+}
+
+func (m *Manager) ModelOptions(ctx context.Context, id string, force bool) ([]acpprotocol.SessionConfigOption, error) {
+	client, rid, err := m.runtimeForSession(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if native, ok := client.(*acp.Codex); ok {
+		// The phone can reopen a cached transcript after a daemon restart
+		// without sending session.load. Restore the known thread first.
+		if _, err := native.CurrentOptions(id); err != nil {
+			snap, exists := m.sessionSnapshot(rid, id)
+			if err := m.loadPromptSession(ctx, native, rid, id, snap, exists); err != nil {
+				return nil, err
+			}
+		}
+		opts, err := native.ModelOptions(ctx, id, force)
+		if err == nil {
+			m.persistSessionSnapshot(id, rid, "", opts)
+		}
+		return opts, err
+	}
+	snap, ok := m.sessionSnapshot(rid, id)
+	if !ok {
+		return nil, errors.New("missing session")
+	}
+	var options []acpprotocol.SessionConfigOption
+	for _, o := range snap.ConfigOptions {
+		if o.ID != "fast" {
+			options = append(options, o)
+		}
+	}
+	return options, nil
 }

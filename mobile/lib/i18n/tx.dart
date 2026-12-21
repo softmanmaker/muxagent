@@ -201,6 +201,10 @@ class Tx {
   static const sttNotConfigured = 'stt.not_configured';
 
   static const sessionSettingsTitle = 'session_settings.title';
+  static const reasoningEffort = 'session_settings.reasoningEffort';
+  static const fastUnavailable = 'session_settings.fastUnavailable';
+  static const modelOptionsCached = 'session_settings.modelOptionsCached';
+  static const modelOptionsFailed = 'session_settings.modelOptionsFailed';
   static const sessionSettingsModel = 'session_settings.model';
   static const sessionSettingsCostTokens = 'session_settings.cost_tokens';
   static const sessionSettingsContextWindow = 'session_settings.context_window';
@@ -221,6 +225,11 @@ class Tx {
   static const chatRestoreMissingBoth = 'chat.restore_missing_both';
   static const chatRestoreMissingRuntime = 'chat.restore_missing_runtime';
   static const chatRestoreMissingCwd = 'chat.restore_missing_cwd';
+  static const chatRefresh = 'chat.chatRefresh';
+  static const chatForceRefresh = 'chat.chatForceRefresh';
+  static const chatForceRefreshHint = 'chat.chatForceRefreshHint';
+  static const chatRefreshDone = 'chat.chatRefreshDone';
+  static const chatRefreshFailed = 'chat.chatRefreshFailed';
   static const chatRefreshingHistory = 'chat.refreshing_history';
   static const chatCachedHistory = 'chat.cached_history';
   static const chatTypeMessage = 'chat.type_message';

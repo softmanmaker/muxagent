@@ -17,10 +17,11 @@ import (
 
 // Transport manages a JSON-RPC 2.0 connection over stdio to a child process.
 type Transport struct {
-	command string
-	args    []string
-	cwd     string
-	env     map[string]string
+	maxFrame int
+	command  string
+	args     []string
+	cwd      string
+	env      map[string]string
 
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -236,7 +237,7 @@ func (t *Transport) readLoop() {
 	defer close(t.requests)
 
 	scanner := bufio.NewScanner(t.stdout)
-	scanner.Buffer(make([]byte, 0, 5*1024*1024), 5*1024*1024) // 5MB buffer for image payloads
+	scanner.Buffer(make([]byte, 0, 64*1024), max(t.maxFrame, 5*1024*1024))
 
 	for scanner.Scan() {
 		line := scanner.Bytes()

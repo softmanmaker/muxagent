@@ -768,6 +768,7 @@ func TestSetModeBootstrapsStoredModeSnapshotWhenMissing(t *testing.T) {
 }
 
 func TestNewSessionEnrichesModeConfigFromRuntimeCatalog(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	cfg := config.Default()
 	modelCategory := "model"
 	m := New(cfg)

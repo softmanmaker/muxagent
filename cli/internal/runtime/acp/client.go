@@ -449,6 +449,10 @@ func (c *Client) CompletionAnchor(sessionID string) *appwire.NotificationAnchor 
 	if err := c.awaitHistoryDrain(sessionID); err != nil {
 		return nil
 	}
+	return c.completionSnapshot(sessionID)
+}
+
+func (c *Client) completionSnapshot(sessionID string) *appwire.NotificationAnchor {
 	c.msgMu.Lock()
 	defer c.msgMu.Unlock()
 	state := c.sessionMsg[sessionID]

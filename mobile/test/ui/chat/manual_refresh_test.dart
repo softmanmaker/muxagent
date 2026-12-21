@@ -1,0 +1,256 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:muxagent/data/repositories/event_repository.dart';
+import 'package:muxagent/data/repositories/reconnect_recovery_coordinator.dart';
+import 'package:muxagent/data/repositories/session_chat_cache_dto.dart';
+import 'package:muxagent/data/repositories/session_chat_cache_repository.dart';
+import 'package:muxagent/data/repositories/ws_session_repository.dart';
+import 'package:muxagent/data/services/ws/models/acp_session_models.dart';
+import 'package:muxagent/domain/approval.dart';
+import 'package:muxagent/domain/enums.dart';
+import 'package:muxagent/domain/event.dart';
+import 'package:muxagent/domain/session.dart';
+import 'package:muxagent/domain/session_config_snapshot.dart';
+import 'package:muxagent/ui/chat/chat_state.dart';
+import 'package:muxagent/ui/chat/chat_viewmodel.dart';
+import 'package:muxagent/usecases/transcribe_audio.dart';
+
+class _Cache extends SessionChatCacheRepository {
+  SessionChatCacheEntry? saved;
+
+  @override
+  Future<void> upsert(SessionChatCacheEntry entry) async {
+    saved = entry;
+  }
+
+  @override
+  Future<SessionChatCacheEntry?> reloadSession(String sessionId) async => saved;
+}
+
+class _Recovery extends Fake implements ReconnectRecoveryCoordinator {
+  int requests = 0;
+  TranscriptRecoveryState outcome = TranscriptRecoveryState.complete;
+
+  @override
+  Future<ReconnectRecoveryResult> recoverMachine(
+    String machineId, {
+    TranscriptRecoveryMode transcriptMode =
+        TranscriptRecoveryMode.replayIfPossible,
+  }) async {
+    requests++;
+    expect(transcriptMode, TranscriptRecoveryMode.replayIfPossible);
+    return ReconnectRecoveryResult(
+      machineId: machineId,
+      transcript: outcome,
+      metadata: MetadataRecoveryState.complete,
+      sessionReady: true,
+      statusesOk: true,
+      knownSessionsOk: true,
+      approvalsOk: true,
+    );
+  }
+}
+
+class _Events extends Fake implements EventRepository {
+  @override
+  AgentSession? sessionById(String sessionId) => null;
+  @override
+  List<ApprovalRequest> approvalsForSession(String sessionId) => [];
+  @override
+  int sessionConfigRevisionFor(String sessionId) => 0;
+  @override
+  int transcriptWatermarkFor(String sessionId) => 55;
+  @override
+  SessionConfigSnapshot sessionConfigSnapshotFor(String sessionId) =>
+      const SessionConfigSnapshot();
+  @override
+  Future<void> applySessionLoadSnapshot({
+    required String machineId,
+    required String sessionId,
+    required String runtime,
+    required String cwd,
+    required int baselineConfigRevision,
+    required SessionConfigSnapshot configSnapshot,
+    String title = '',
+    String? status,
+    DateTime? updatedAt,
+  }) async {}
+  @override
+  Future<void> refreshSessionConfig({
+    required String machineId,
+    required String sessionId,
+    String? runtime,
+  }) async {}
+}
+
+class _Transcribe extends Fake implements TranscribeAudioUseCase {}
+
+class _Sessions extends Fake implements WsSessionRepository {
+  int loads = 0;
+  final state = ConnState.connected.obs;
+  final reply = Completer<AppSessionLoadResponseDto>();
+
+  @override
+  Rx<ConnState> stateFor(String machineId) => state;
+  @override
+  bool takenOver(String machineId) => false;
+  @override
+  bool hasSession(String machineId) => true;
+
+  @override
+  Future<AppSessionLoadResponseDto> loadSession({
+    required String machineId,
+    required String sessionId,
+    required String cwd,
+    required String runtime,
+    String? permissionMode,
+    String? model,
+  }) {
+    loads++;
+    expect(sessionId, 's');
+    return reply.future;
+  }
+
+  void respond({bool complete = true, String eventSession = 's'}) {
+    reply.complete(
+      AppSessionLoadResponseDto.fromJson({
+        'app': {
+          'ok': true,
+          'sessionId': 's',
+          'runtime': 'codex',
+          'cwd': '/project',
+          'replay': {
+            'complete': complete,
+            'events': [
+              for (final role in ['user', 'agent'])
+                {
+                  'type': 'message.delta',
+                  'sessionId': eventSession,
+                  'at': '2026-04-27T00:00:00Z',
+                  'seq': 0,
+                  'messagePart': {
+                    'app': {
+                      'messageId': role,
+                      'partId': role,
+                      'role': role,
+                      'partType': 'text',
+                      'delta': 'restored $role',
+                    },
+                  },
+                },
+            ],
+          },
+        },
+        'acp': {},
+      }),
+    );
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late _Sessions sessions;
+  late _Cache cache;
+  late _Recovery recovery;
+  late ChatViewModel vm;
+  setUp(() async {
+    sessions = _Sessions();
+    cache = _Cache();
+    recovery = _Recovery();
+    final chat = ChatState(sessionId: 's')
+      ..applyToolEvent(
+        ToolEvent(
+          partId: 'p',
+          messageId: 'tool-only',
+          callId: 't',
+          name: 'tool',
+          status: ToolStatus.completed,
+        ),
+      );
+    vm =
+        ChatViewModel(
+            eventRepo: _Events(),
+            recovery: recovery,
+            chatCacheRepo: cache,
+            wsRepo: sessions,
+            transcribe: _Transcribe(),
+          )
+          ..sessionId = 's'
+          ..machineId = 'm'
+          ..chatState = chat;
+    vm.runtimeId.value = 'codex';
+    vm.effectiveCwd.value = '/project';
+    vm.uiMode.value = ChatUiMode.normal;
+    vm.isLoading.value = false;
+    await cache.persistSnapshot(
+      sessionId: 's',
+      machineId: 'm',
+      title: '',
+      chatState: chat,
+      configSnapshot: const SessionConfigSnapshot(),
+      cacheState: SessionChatCacheState.ready,
+      lastAppliedSeq: 55,
+    );
+  });
+
+  test(
+    'ordinary refresh requests incremental recovery while connected',
+    () async {
+      await vm.refreshHistory();
+      expect(recovery.requests, 1);
+      expect(sessions.loads, 0);
+    },
+  );
+
+  test(
+    'full refresh replaces a current tool-only cache without new events',
+    () async {
+      final loading = vm.refreshHistory(force: true);
+      await vm.refreshHistory(force: true);
+      expect(vm.refreshingHistory.value, isTrue);
+      expect(vm.chatState.messageOrder, ['tool-only']);
+      sessions.respond();
+      await loading;
+      expect(vm.refreshingHistory.value, isFalse);
+      expect(sessions.loads, 1);
+      expect(recovery.requests, 0);
+      expect(vm.messages.map((m) => m.id), ['user', 'agent']);
+      final saved = hydrateSessionChatCacheEntry(cache.saved!)!;
+      expect(saved.chatState.messageOrder, ['user', 'agent']);
+      expect(saved.entry.lastAppliedSeq, 55);
+      expect(saved.entry.cacheState, SessionChatCacheState.ready);
+    },
+  );
+
+  test(
+    'a missing cursor still invokes the usual full replay fallback',
+    () async {
+      recovery.outcome = TranscriptRecoveryState.fallbackNeeded;
+      sessions.respond();
+      await vm.refreshHistory();
+      expect(sessions.loads, 1);
+      expect(vm.messages.map((m) => m.id), ['user', 'agent']);
+    },
+  );
+
+  for (final invalid in ['incomplete', 'wrong session', 'offline']) {
+    test('preserve visible history and saved snapshot on $invalid', () async {
+      final saved = cache.saved;
+      final loading = vm.refreshHistory(force: true);
+      if (invalid == 'offline') {
+        sessions.reply.completeError(StateError('offline'));
+      } else {
+        sessions.respond(
+          complete: invalid != 'incomplete',
+          eventSession: invalid == 'wrong session' ? 'other' : 's',
+        );
+      }
+      await loading;
+      expect(vm.chatState.messageOrder, ['tool-only']);
+      expect(cache.saved, same(saved));
+      expect(vm.canForceRefreshHistory, isTrue);
+    });
+  }
+}
