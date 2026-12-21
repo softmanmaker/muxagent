@@ -216,13 +216,16 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
         }
         return;
       }
+      // A suspended socket can still look connected. Verify it before replay.
       final healthy = await _wsRepo.probe(id);
       if (isClosed || epoch != _recovery.version(id)) return;
       if (!healthy) {
         _restart(id);
         return;
       }
-      if (resume || _eventRepo.needsReplay(id)) await _recover(id);
+      if (resume || _eventRepo.needsReplay(id)) {
+        await _recover(id);
+      }
     } finally {
       if (_checking[id] == epoch) _checking.remove(id);
     }
@@ -246,7 +249,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _wsRepo.activeSessionIdsListenable.addListener(_onConnectionsChanged);
     _connected = _wsRepo.activeSessionIdsListenable.value;
     for (final id in _connected) {
-      unawaited(_eventRepo.syncSessionCatalog(id));
+      unawaited(_recover(id));
     }
     unawaited(_loadMachines());
     _subscribeToMachineStatus();

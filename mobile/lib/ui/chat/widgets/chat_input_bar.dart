@@ -18,6 +18,11 @@ class ChatInputBar extends StatelessWidget {
   final VoidCallback onSend;
   final VoidCallback onCancel;
   final VoidCallback onAttach;
+  final VoidCallback? onPickFiles;
+  final List<String> fileNames;
+  final ValueChanged<int>? onRemoveFile;
+  final double? uploadProgress;
+  final VoidCallback? onCancelUpload;
   final List<Uint8List> imagePreviews;
   final void Function(int index) onRemoveImage;
   final bool showMic;
@@ -35,6 +40,11 @@ class ChatInputBar extends StatelessWidget {
     required this.onSend,
     required this.onCancel,
     required this.onAttach,
+    this.onPickFiles,
+    this.fileNames = const [],
+    this.onRemoveFile,
+    this.uploadProgress,
+    this.onCancelUpload,
     required this.imagePreviews,
     required this.onRemoveImage,
     this.showMic = false,
@@ -58,7 +68,53 @@ class ChatInputBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (imagePreviews.isNotEmpty) _buildPreviewStrip(),
+            if (fileNames.isNotEmpty)
+              SizedBox(
+                height: 50,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: fileNames.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => InputChip(
+                    avatar: const Icon(
+                      Icons.insert_drive_file_outlined,
+                      size: 18,
+                    ),
+                    label: SizedBox(
+                      width: 156,
+                      child: Text(
+                        fileNames[i],
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    onDeleted: composerEnabled
+                        ? () => onRemoveFile?.call(i)
+                        : null,
+                  ),
+                ),
+              ),
+            if (uploadProgress != null)
+              Row(
+                children: [
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: LinearProgressIndicator(value: uploadProgress),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('${(uploadProgress! * 100).round()}%'),
+                  IconButton(
+                    tooltip: Tx.commonCancel.tr,
+                    icon: const Icon(Icons.close),
+                    onPressed: onCancelUpload,
+                  ),
+                ],
+              ),
+            if (imagePreviews.isNotEmpty)
+              IgnorePointer(
+                ignoring: !composerEnabled,
+                child: _buildPreviewStrip(),
+              ),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
               decoration: const BoxDecoration(
@@ -74,7 +130,7 @@ class ChatInputBar extends StatelessWidget {
                         icon: LucideIcons.paperclip,
                         background: AppTheme.surfaceMuted,
                         foreground: AppTheme.textTertiary,
-                        onTap: onAttach,
+                        onTap: () => _chooseAttachment(context),
                       ),
                     ),
                   Expanded(
@@ -137,6 +193,39 @@ class ChatInputBar extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _chooseAttachment(BuildContext context) async {
+    if (onPickFiles == null) {
+      onAttach();
+      return;
+    }
+    final files = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: Text(Tx.chatPickImages.tr),
+              onTap: () => Navigator.pop(sheet, false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open),
+              title: Text(Tx.chatPickFiles.tr),
+              onTap: () => Navigator.pop(sheet, true),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (files == null || !context.mounted) return;
+    if (files) {
+      onPickFiles!();
+    } else {
+      onAttach();
+    }
   }
 
   Widget _buildPreviewStrip() {
@@ -225,7 +314,7 @@ class ChatInputBar extends StatelessWidget {
         if (!composerEnabled) {
           return _buildDisabledSendButton();
         }
-        if (!hasText && !hasImages && showMic) {
+        if (!hasText && !hasImages && fileNames.isEmpty && showMic) {
           return _buildMicButton();
         }
         return _buildSendButton();

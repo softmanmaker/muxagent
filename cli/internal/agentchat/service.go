@@ -37,6 +37,7 @@ type Config struct {
 }
 
 type Service struct {
+	uploads   uploadStore
 	machineID string
 	runtime   Runtime
 
@@ -114,6 +115,7 @@ func (s *Service) Close(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
 		s.bgWG.Wait()
+		s.uploads.close()
 		close(done)
 	}()
 	if ctx == nil {

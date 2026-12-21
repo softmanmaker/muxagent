@@ -122,7 +122,11 @@ func TestCodexResumeAndTurn(t *testing.T) {
 	sent := make(chan object, 1)
 	released := make(chan object, 2)
 	resumes := make(chan object, 4)
-	busy := true
+	resumeErrors := []string{
+		"thread already has an active writer",
+		"thread is closing, retry thread/resume later",
+		"thread is closing, retry thread/resume later",
+	}
 	go func() {
 		scanner := bufio.NewScanner(in)
 		for scanner.Scan() {
@@ -140,9 +144,10 @@ func TestCodexResumeAndTurn(t *testing.T) {
 				result = object{"thread": object{"id": id, "model": "basic", "historyMode": "paginated"}}
 			case "thread/resume":
 				resumes <- params
-				if busy {
-					busy = false
-					out.Write(append(encode(object{"id": req.ID, "error": object{"code": -32000, "message": "thread already has an active writer"}}), '\n'))
+				if len(resumeErrors) > 0 {
+					message := resumeErrors[0]
+					resumeErrors = resumeErrors[1:]
+					out.Write(append(encode(object{"id": req.ID, "error": object{"code": -32000, "message": message}}), '\n'))
 					continue
 				}
 				result = object{"thread": object{"id": id}}
@@ -185,8 +190,15 @@ func TestCodexResumeAndTurn(t *testing.T) {
 	reason, _, err := c.Prompt(ctx, id, []domain.ContentBlock{{Type: "text", Text: "hello"}})
 	require.NoError(t, err)
 	require.Equal(t, "end_turn", reason)
+	require.Len(t, resumes, 3)
+	firstResume := <-resumes
+	require.Equal(t, id, firstResume["threadId"])
+	require.Equal(t, firstResume, <-resumes)
+	require.Equal(t, firstResume, <-resumes)
 	require.Equal(t, id, (<-released)["threadId"])
+	require.Len(t, sent, 1)
 	params := <-sent
+	require.JSONEq(t, `[{"type":"text","text":"hello"}]`, string(encode(params["input"])))
 	require.Equal(t, "priority", params["serviceTierForTurn"])
 	require.Equal(t, "future", params["model"])
 	require.Equal(t, "readOnly", params["sandboxPolicy"].(map[string]any)["type"])

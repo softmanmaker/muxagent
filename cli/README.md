@@ -77,8 +77,16 @@ after its current work finishes. Launch a new instance through the command below
 The override applies only to that launch. A normal launch restores standalone
 behavior. No global PATH, registry or launchd changes are needed.
 
-On macOS with Codex installed in the ChatGPT.app bundle, run
-`muxagent codex-desktop`. For other installations, provide the actual paths
+On Windows with the Microsoft Store package `OpenAI.Codex` or on macOS
+with Codex in the ChatGPT.app bundle, run:
+
+```sh
+muxagent codex-desktop
+```
+
+On Windows the launcher reads the current user's package manifest and uses
+the bundled `resources\codex.exe`. Use `--cli PATH` to override just the CLI.
+For other installations, provide the actual paths
 to the bundled CLI and the desktop executable. Replace the sample paths below.
 
 ```powershell
@@ -100,6 +108,15 @@ launcher can still hold an exclusive writer. The phone can browse saved history
 in that case. Sharing uses a private Unix socket in `~/.muxagent/codex-ipc`
 on Linux and macOS and a local, current-user named pipe on Windows. The bridge
 opens no TCP or UDP port. The existing daemon control API stays on loopback.
+
+On the phone, tap the paperclip and choose **Files** to attach up to 20 files
+(50 MiB total per message). Both the mobile app and daemon must support
+`fs.upload`. The phone uploads the files over the encrypted connection before
+submitting the prompt. Codex receives local paths and needs permission to read
+them. The daemon stores each file in a separate system temporary directory,
+expires incomplete uploads after 10 minutes of inactivity, and removes completed
+files after 24 hours or on normal daemon shutdown, whichever comes first.
+Reattach files if you need them after cleanup.
 
 The phone imports the session directory on connection and loads history when
 a conversation opens. During a turn, choose to queue a follow-up or interrupt

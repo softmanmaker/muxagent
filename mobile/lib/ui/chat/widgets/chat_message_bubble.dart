@@ -44,7 +44,14 @@ class ChatMessageBubble extends StatelessWidget {
     final text = parts
         .where((p) => p.type == PartType.text && p.text != null)
         .map((p) => p.text!)
-        .join();
+        .join()
+        .replaceAllMapped(
+          RegExp(
+            r'^Attached file: "[^\r\n"]*[\\/]muxagent-upload-\d+[\\/]([^\\/\r\n"]+)"$',
+            multiLine: true,
+          ),
+          (match) => '📎 ${match[1]}',
+        );
 
     return Align(
       alignment: Alignment.centerRight,

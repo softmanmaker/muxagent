@@ -856,11 +856,8 @@ class RelayWsClient {
     _sessions.activateSession(machineId, session);
     _previousKeys[machineId] = clientEphemeralPubB64;
     stateFor(machineId).value = ConnState.connected;
-    // Prefer direct transport for replay too. Superseding invalidates the
-    // handshake completer immediately, even during candidate gathering.
-    if (supportsDirect) await _negotiate(session);
-    if (identical(_sessions.getSession(machineId), session)) {
-      _sessions.completeSession(machineId);
+    if (supportsDirect && identical(_sessions.getSession(machineId), session)) {
+      unawaited(_negotiate(session));
     }
   }
 

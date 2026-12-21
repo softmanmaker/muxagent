@@ -241,6 +241,10 @@ class Tx {
   static const chatInterrupt = 'chat.chatInterrupt';
   static const chatWriterBusy = 'chat.chatWriterBusy';
   static const chatSendFailed = 'chat.chatSendFailed';
+  static const chatPickFiles = 'chat.pickFiles';
+  static const chatPickImages = 'chat.pickImages';
+  static const chatFileLimit = 'chat.fileLimit';
+  static const chatFileFailed = 'chat.fileFailed';
   static const chatRefreshDone = 'chat.chatRefreshDone';
   static const chatRefreshFailed = 'chat.chatRefreshFailed';
   static const chatRefreshingHistory = 'chat.refreshing_history';

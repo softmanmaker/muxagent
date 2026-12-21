@@ -185,6 +185,8 @@ func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (an
 			}
 		}
 		return map[string]bool{"idle": true}, ""
+	case "fs.upload":
+		return s.uploadChunk(payload.Params)
 	case "fs.download":
 		return s.downloadChunk(payload.Params)
 	case "fs.list":

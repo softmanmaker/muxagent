@@ -122,6 +122,29 @@ func turnParams(s codexSettings, id string, content []domain.ContentBlock) (obje
 	return params, nil
 }
 
+// Unsubscribe can return before Codex finishes closing the previous thread.
+// Retry only the rejected resume, never replay turn/start or the user's input.
+func (c *Codex) resumeThread(ctx context.Context, params object) (json.RawMessage, error) {
+	delay := 50 * time.Millisecond
+	for attempt := 0; ; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		raw, err := c.transport.Call(ctx, "thread/resume", params)
+		var rpcErr *RPCError
+		if attempt >= 8 || !errors.As(err, &rpcErr) ||
+			!strings.Contains(strings.ToLower(rpcErr.Message), "thread is closing") {
+			return raw, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, 500*time.Millisecond)
+	}
+}
+
 func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentBlock) (string, *domain.PromptUsage, error) {
 	c.mu.Lock()
 	s, ok := c.sessions[id]
@@ -152,7 +175,7 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 		if c.shared {
 			resume = object{"threadId": id, "excludeTurns": true}
 		}
-		raw, err := c.transport.Call(ctx, "thread/resume", resume)
+		raw, err := c.resumeThread(ctx, resume)
 		if err != nil {
 			return "", nil, err
 		}

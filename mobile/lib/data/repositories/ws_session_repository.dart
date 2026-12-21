@@ -556,6 +556,16 @@ class WsSessionRepository {
     }
   }
 
+  Future<Map<String, dynamic>> uploadChunk(
+    String machineId,
+    Map<String, dynamic> params,
+  ) => _relay.callRpcDecoded(
+    machineId: machineId,
+    method: 'fs.upload',
+    params: params,
+    decode: (json) => json,
+  );
+
   Future<void> promptSession({
     required String machineId,
     required String sessionId,

@@ -1,15 +1,73 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/LaLanMo/muxagent/cli/internal/codexbridge"
 	"github.com/spf13/cobra"
 )
+
+// Read the registered package rather than guessing a versioned WindowsApps
+// directory. Some releases ship both Codex.exe and ChatGPT.exe.
+func windowsCodexDesktop(ctx context.Context) (string, error) {
+	shell := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	const query = `$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$pkg = Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1
+if ($pkg) {
+  $app = ($pkg | Get-AppxPackageManifest).Package.Applications.Application |
+    Where-Object Id -eq 'App' | Select-Object -First 1
+  if ($app.Executable) { Join-Path $pkg.InstallLocation $app.Executable }
+}`
+	out, err := exec.CommandContext(ctx, shell, "-NoProfile", "-NonInteractive", "-Command", query).Output()
+	if err != nil {
+		return "", fmt.Errorf("query OpenAI.Codex package: %w", err)
+	}
+	path := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(path) {
+		return "", errors.New("OpenAI.Codex desktop entry not found")
+	}
+	return exec.LookPath(path)
+}
+
+func desktopPaths(ctx context.Context, args []string, cli string) ([]string, string, error) {
+	if len(args) == 0 {
+		switch runtime.GOOS {
+		case "windows":
+			gui, err := windowsCodexDesktop(ctx)
+			if err != nil {
+				return nil, "", fmt.Errorf("%w; specify the Codex Desktop executable after --", err)
+			}
+			args = []string{gui}
+			if cli == "" {
+				cli = filepath.Join(filepath.Dir(gui), "resources", "codex.exe")
+			}
+		case "darwin":
+			args = []string{"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"}
+			if cli == "" {
+				cli = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+			}
+		default:
+			return nil, "", errors.New("specify the Codex Desktop executable after --")
+		}
+	}
+	if cli == "" {
+		cli = "codex"
+	}
+	real, err := exec.LookPath(cli)
+	if err != nil {
+		return nil, "", fmt.Errorf("locate Codex CLI (use --cli PATH): %w", err)
+	}
+	real, err = filepath.Abs(real)
+	return args, real, err
+}
 
 // Scope the override to this GUI invocation. In particular, never change
 // user PATH, launchd, the registry or the installed Codex executable.
@@ -19,23 +77,7 @@ func codexDesktopCmd() *cobra.Command {
 		Use:   "codex-desktop [--cli PATH] [-- DESKTOP [ARGS...]]",
 		Short: "Launch Codex Desktop with local session sharing",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if runtime.GOOS == "darwin" && len(args) == 0 {
-				args = []string{"/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"}
-				if cli == "" {
-					cli = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
-				}
-			}
-			if len(args) == 0 {
-				return errors.New("specify the Codex Desktop executable after --")
-			}
-			if cli == "" {
-				cli = "codex"
-			}
-			real, err := exec.LookPath(cli)
-			if err != nil {
-				return err
-			}
-			real, err = filepath.Abs(real)
+			args, real, err := desktopPaths(cmd.Context(), args, cli)
 			if err != nil {
 				return err
 			}

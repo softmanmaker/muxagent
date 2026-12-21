@@ -7,6 +7,28 @@ import 'package:muxagent/data/services/ws/session_crypto.dart';
 void main() {
   group('SessionManager', () {
     test(
+      'activation unblocks replay without waiting for direct transport',
+      () async {
+        final manager = SessionManager();
+        final ready = Completer<void>();
+        manager.beginSession(
+          machineId: 'pc',
+          clientEphemeralPubB64: 'key',
+          clientEphemeralKeyPair: await X25519().newKeyPair(),
+          completer: ready,
+        );
+        manager.activateSession(
+          'pc',
+          SessionCrypto(machineId: 'pc', key: SecretKey(List.filled(32, 1))),
+        );
+        expect(ready.isCompleted, isTrue);
+        expect(manager.getState('pc')?.sessionCompleter, isNull);
+        expect(manager.hasSession('pc'), isTrue);
+        manager.endAll(null);
+      },
+    );
+
+    test(
       'a new handshake immediately retires pending calls on just that machine',
       () async {
         final manager = SessionManager(rpcTimeout: const Duration(seconds: 90));

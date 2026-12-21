@@ -73,7 +73,8 @@ class SessionManager {
   void activateSession(String machineId, SessionCrypto session) {
     final state = getOrCreate(machineId);
     state.session = session;
-    state.sessionTimer?.cancel();
+    // The encrypted relay is ready for replay. A direct upgrade is optional.
+    completeSession(machineId);
     _setActive(machineId, true);
   }
 

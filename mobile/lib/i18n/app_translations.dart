@@ -264,6 +264,11 @@ const _enUS = <String, String>{
   Tx.chatWriterBusy:
       'Message not sent. Another Codex instance owns this conversation. Release it there and retry.',
   Tx.chatSendFailed: 'Could not send. Draft restored.',
+  Tx.chatPickFiles: 'Files',
+  Tx.chatPickImages: 'Photos',
+  Tx.chatFileLimit: 'Up to 20 files, 50 MiB total',
+  Tx.chatFileFailed:
+      'Could not read or upload the file. Check the connection and CLI version.',
   Tx.chatRefreshDone: 'Conversation refreshed',
   Tx.chatRefreshFailed: 'Refresh failed. Try again.',
   Tx.chatRefreshingHistory:
@@ -566,6 +571,10 @@ const _zhCN = <String, String>{
   Tx.chatInterrupt: '立即打断并发送',
   Tx.chatWriterBusy: '消息未发送。另一个 Codex 实例仍占用此会话，请在那边释放后重试。',
   Tx.chatSendFailed: '发送失败，已恢复草稿',
+  Tx.chatPickFiles: '文件',
+  Tx.chatPickImages: '图片',
+  Tx.chatFileLimit: '最多 20 个文件，合计不超过 50 MiB',
+  Tx.chatFileFailed: '无法读取或上传文件，请检查连接和电脑端 CLI 版本',
   Tx.chatRefreshDone: '会话已刷新',
   Tx.chatRefreshFailed: '刷新失败，请重试',
   Tx.chatRefreshingHistory: '正在刷新对话历史，操作暂时不可用。',
@@ -871,6 +880,10 @@ const _jaJP = <String, String>{
   Tx.chatInterrupt: '中断して送信',
   Tx.chatWriterBusy: '他の Codex がこの会話を使用中です。解放して再送してください。',
   Tx.chatSendFailed: '送信失敗。下書きを復元しました。',
+  Tx.chatPickFiles: 'ファイル',
+  Tx.chatPickImages: '写真',
+  Tx.chatFileLimit: '最大20ファイル、合計50 MiBまで',
+  Tx.chatFileFailed: 'ファイルの読み取りまたはアップロードに失敗しました',
   Tx.chatRefreshDone: '会話を更新しました',
   Tx.chatRefreshFailed: '更新に失敗しました。もう一度お試しください。',
   Tx.chatRefreshingHistory: 'チャット履歴を更新中です。操作は一時的に無効です。',
@@ -1174,6 +1187,10 @@ const _koKR = <String, String>{
   Tx.chatInterrupt: '중단하고 보내기',
   Tx.chatWriterBusy: '다른 Codex에서 대화를 사용 중입니다. 해제한 후 다시 보내세요.',
   Tx.chatSendFailed: '전송 실패. 초안을 복원했습니다.',
+  Tx.chatPickFiles: '파일',
+  Tx.chatPickImages: '사진',
+  Tx.chatFileLimit: '최대 20개 파일, 총 50 MiB',
+  Tx.chatFileFailed: '파일 읽기 또는 업로드 실패',
   Tx.chatRefreshDone: '대화를 새로고침했습니다',
   Tx.chatRefreshFailed: '새로고침에 실패했습니다. 다시 시도하세요.',
   Tx.chatRefreshingHistory: '채팅 기록을 새로 고치는 중입니다. 작업은 잠시 비활성화됩니다.',
@@ -1504,6 +1521,10 @@ const _esES = <String, String>{
   Tx.chatWriterBusy:
       'Otro Codex usa esta conversación. Libérala e inténtalo de nuevo.',
   Tx.chatSendFailed: 'Error al enviar. Borrador restaurado.',
+  Tx.chatPickFiles: 'Archivos',
+  Tx.chatPickImages: 'Fotos',
+  Tx.chatFileLimit: 'Hasta 20 archivos y 50 MiB en total',
+  Tx.chatFileFailed: 'No se pudo leer o subir el archivo',
   Tx.chatRefreshDone: 'Conversación actualizada',
   Tx.chatRefreshFailed: 'Error al actualizar. Inténtalo de nuevo.',
   Tx.chatRefreshingHistory:
@@ -1845,6 +1866,10 @@ const _frFR = <String, String>{
   Tx.chatWriterBusy:
       'Un autre Codex utilise cette discussion. Libérez-la puis réessayez.',
   Tx.chatSendFailed: 'Échec de l’envoi. Brouillon restauré.',
+  Tx.chatPickFiles: 'Fichiers',
+  Tx.chatPickImages: 'Photos',
+  Tx.chatFileLimit: '20 fichiers et 50 MiB au maximum',
+  Tx.chatFileFailed: 'Lecture ou envoi du fichier impossible',
   Tx.chatRefreshDone: 'Conversation actualisée',
   Tx.chatRefreshFailed: 'Échec de la mise à jour. Réessayez.',
   Tx.chatRefreshingHistory:
@@ -2183,6 +2208,10 @@ const _deDE = <String, String>{
   Tx.chatWriterBusy:
       'Eine andere Codex-Instanz nutzt diesen Chat. Dort freigeben und erneut senden.',
   Tx.chatSendFailed: 'Senden fehlgeschlagen. Entwurf wiederhergestellt.',
+  Tx.chatPickFiles: 'Dateien',
+  Tx.chatPickImages: 'Fotos',
+  Tx.chatFileLimit: 'Bis zu 20 Dateien und insgesamt 50 MiB',
+  Tx.chatFileFailed: 'Datei konnte nicht gelesen oder hochgeladen werden',
   Tx.chatRefreshDone: 'Chat aktualisiert',
   Tx.chatRefreshFailed:
       'Aktualisierung fehlgeschlagen. Bitte erneut versuchen.',
@@ -2517,6 +2546,10 @@ const _ptBR = <String, String>{
   Tx.chatWriterBusy:
       'Outra instância do Codex usa esta conversa. Libere-a e tente novamente.',
   Tx.chatSendFailed: 'Falha ao enviar. Rascunho restaurado.',
+  Tx.chatPickFiles: 'Arquivos',
+  Tx.chatPickImages: 'Fotos',
+  Tx.chatFileLimit: 'Até 20 arquivos e 50 MiB no total',
+  Tx.chatFileFailed: 'Não foi possível ler ou enviar o arquivo',
   Tx.chatRefreshDone: 'Conversa atualizada',
   Tx.chatRefreshFailed: 'Falha ao atualizar. Tente novamente.',
   Tx.chatRefreshingHistory:

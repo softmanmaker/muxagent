@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
@@ -11,6 +12,7 @@ import 'package:record/record.dart';
 
 import '../../data/repositories/event_repository.dart';
 import '../../data/repositories/file_download.dart';
+import '../../data/repositories/file_upload.dart';
 import '../../data/repositories/prompt_delivery_preference.dart';
 import '../../data/repositories/reconnect_recovery_coordinator.dart';
 import '../../data/repositories/session_chat_cache_dto.dart';
@@ -300,6 +302,11 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final isLoading = true.obs;
   final showScrollToBottomButton = false.obs;
   final pendingImages = <XFile>[].obs;
+  final pendingFiles = <LocalAttachment>[].obs;
+  final uploadProgress = Rxn<double>();
+  bool _cancelUpload = false;
+
+  void cancelUpload() => _cancelUpload = true;
   final pendingPreviews = <Uint8List>[].obs;
   final pendingMimeTypes = <String>[].obs;
   final inputController = MentionTextEditingController();
@@ -348,6 +355,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   Rx<ConnState> get transportState => _wsRepo.stateFor(machineId);
   ConnState get currentTransportState => transportState.value;
   bool get canPrompt =>
+      uploadProgress.value == null &&
       shouldEnableComposer(
         uiMode: uiMode.value,
         transportState: currentTransportState,
@@ -1740,6 +1748,32 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         : SessionChatCacheState.stale;
   }
 
+  Future<void> pickFiles() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: true,
+        withData: false,
+      );
+      if (result == null || isClosed) return;
+      final files = <LocalAttachment>[];
+      var total = pendingFiles.fold<int>(0, (n, f) => n + f.size);
+      for (final item in result.files) {
+        final file = File(item.path!);
+        final size = await file.length();
+        total += size;
+        if (total > maxUploadBytes ||
+            pendingFiles.length + files.length >= 20) {
+          AppToast.show(Tx.chatFileLimit.tr);
+          return;
+        }
+        files.add(LocalAttachment(file, item.name, size));
+      }
+      if (!isClosed) pendingFiles.addAll(files);
+    } catch (_) {
+      if (!isClosed) AppToast.show(Tx.chatFileFailed.tr);
+    }
+  }
+
   Future<void> pickImage() async {
     final remaining = 20 - pendingImages.length;
     if (remaining <= 0) return;
@@ -2005,7 +2039,31 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
 
     final trimmed = text.trim();
     final hasImages = pendingImages.isNotEmpty;
-    if (trimmed.isEmpty && !hasImages) return;
+    final files = pendingFiles.toList();
+    if (trimmed.isEmpty && !hasImages && files.isEmpty) return;
+
+    var paths = <String>[];
+    if (files.isNotEmpty) {
+      _cancelUpload = false;
+      uploadProgress.value = 0;
+      try {
+        paths = await uploadAttachments(
+          files: files,
+          sessionId: sessionId,
+          send: (params) => _wsRepo.uploadChunk(machineId, params),
+          cancelled: () => isClosed || _cancelUpload,
+          onProgress: (value) {
+            if (!isClosed) uploadProgress.value = value;
+          },
+        );
+      } catch (_) {
+        if (!isClosed && !_cancelUpload) AppToast.show(Tx.chatFileFailed.tr);
+        return;
+      } finally {
+        uploadProgress.value = null;
+      }
+      if (isClosed || _cancelUpload || !canPrompt) return;
+    }
 
     final busy =
         sessionStatus.value == SessionStatus.running ||
@@ -2018,11 +2076,15 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final previewsToSend = List<Uint8List>.from(pendingPreviews);
     final mimeTypesToSend = List<String>.from(pendingMimeTypes);
     pendingImages.clear();
+    pendingFiles.clear();
     pendingPreviews.clear();
     pendingMimeTypes.clear();
 
     // Build optimistic message parts
     final parts = <MessagePart>[];
+    for (final file in files) {
+      parts.add(MessagePart(type: PartType.text, text: '📎 ${file.name}\n'));
+    }
     for (var i = 0; i < previewsToSend.length; i++) {
       parts.add(
         MessagePart(
@@ -2054,6 +2116,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
 
     // Build content blocks for the RPC
     final content = <PromptContentBlock>[];
+    for (final path in paths) {
+      content.add(PromptContentBlock.text('Attached file: "$path"\n'));
+    }
     for (var i = 0; i < previewsToSend.length; i++) {
       content.add(
         PromptContentBlock.imageBase64(
@@ -2089,6 +2154,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       chatState.messageOrder.remove(userMsg.id);
       _refreshMessages();
       pendingImages.assignAll(imagesToSend);
+      pendingFiles.assignAll(files);
       pendingPreviews.assignAll(previewsToSend);
       pendingMimeTypes.assignAll(mimeTypesToSend);
       inputController.text = text;

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:muxagent/data/services/ws/models/ws_models.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:muxagent/data/repositories/event_repository.dart';
@@ -32,6 +33,7 @@ class _FakeWsSessionRepository extends WsSessionRepository {
   final probes = <String>[];
   final replaced = <String>[];
   bool healthy = true;
+  Completer<bool>? probeGate;
 
   @override
   Stream<WsMachineStatus> get machineStatus => statusEvents.stream;
@@ -39,6 +41,7 @@ class _FakeWsSessionRepository extends WsSessionRepository {
   @override
   Future<bool> probe(String id) async {
     probes.add(id);
+    if (probeGate != null) return probeGate!.future;
     return healthy;
   }
 
@@ -161,6 +164,55 @@ void main() {
       machineRepo.dispose();
       wsRepo.dispose();
     });
+
+    testWidgets(
+      'resume waits for a healthy probe before one incremental replay',
+      (tester) async {
+        final calls = <String>[];
+        viewModel = MainShellViewModel(
+          machineRepo: machineRepo,
+          wsRepo: wsRepo,
+          eventRepo: eventRepo,
+          recovery: _FakeReconnectRecoveryCoordinator(
+            handler:
+                (
+                  id, {
+                  transcriptMode = TranscriptRecoveryMode.replayIfPossible,
+                }) async {
+                  calls.add('$id/${transcriptMode.name}');
+                  return ReconnectRecoveryResult(
+                    machineId: id,
+                    transcript: TranscriptRecoveryState.complete,
+                    metadata: MetadataRecoveryState.complete,
+                    sessionReady: true,
+                    statusesOk: true,
+                    knownSessionsOk: true,
+                    approvalsOk: true,
+                  );
+                },
+          ),
+        );
+        viewModel.onInit();
+        await tester.pump();
+        expect(calls, ['machine-1/replayIfPossible']);
+        calls.clear();
+        viewModel.didChangeAppLifecycleState(AppLifecycleState.paused);
+        wsRepo.probeGate = Completer<bool>();
+        viewModel.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(wsRepo.probes, ['machine-1']);
+        expect(calls, isEmpty);
+        wsRepo.probeGate!.complete(true);
+        await tester.pump();
+        expect(calls, ['machine-1/replayIfPossible']);
+        calls.clear();
+        wsRepo.emitActiveSessions({});
+        wsRepo.emitActiveSessions({'machine-1'});
+        await tester.pump();
+        expect(calls, ['machine-1/replayIfPossible']);
+        closeShell();
+      },
+    );
 
     for (final healthy in [true, false]) {
       testWidgets(
