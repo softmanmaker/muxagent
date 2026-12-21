@@ -420,7 +420,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final hasSttConfig = false.obs;
   bool _userIsScrolling = false;
   bool _isAnimatingToBottom = false;
-  bool _hasOptimisticUserMsg = false;
+  final queuedPrompts = <Message>[].obs;
+  late final _localPrompts = LocalPromptQueue(queuedPrompts);
   final isPromptPending = false.obs;
   final isCancelingRun = false.obs;
   final pendingModelValue = ''.obs;
@@ -1321,13 +1322,14 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         if (event.messagePart != null) {
           if (allowOptimisticAdoption &&
               shouldReplaceOptimisticUserMessage(
-                hasOptimisticUserMessage: _hasOptimisticUserMsg,
+                hasOptimisticUserMessage: _localPrompts.activeId != null,
                 part: event.messagePart,
               )) {
             target.adoptLocalOptimisticUserMessage(
               event.messagePart!.messageId,
+              localId: _localPrompts.activeId,
             );
-            _hasOptimisticUserMsg = false;
+            _localPrompts.activeId = null;
           }
           target.applyDelta(event.messagePart!);
           if (updateVisibleCollections && !isLoading.value) {
@@ -1402,6 +1404,11 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       case EventType.modelChanged:
       case null:
         break;
+    }
+
+    // Render the previous turn's final text or error before its successor.
+    if (_localPrompts.afterEvent(target, event) && updateVisibleCollections) {
+      _refreshMessages();
     }
   }
 
@@ -2101,17 +2108,18 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     }
 
     final userMsg = Message(
-      id: 'local-${DateTime.now().millisecondsSinceEpoch}',
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       sessionId: sessionId,
       role: MessageRole.user,
       parts: parts,
       createdAt: DateTime.now(),
     );
-    _hasOptimisticUserMsg = true;
-    chatState.finalizeMessage(userMsg);
-    _refreshMessages();
-    _setFollowBottom(false);
-    _scrollToBottom();
+    _localPrompts.submit(chatState, userMsg, busy: busy, interrupt: interrupt);
+    if (_localPrompts.activeId == userMsg.id) {
+      _refreshMessages();
+      _setFollowBottom(false);
+      _scrollToBottom();
+    }
     isPromptPending.value = true;
 
     // Build content blocks for the RPC
@@ -2149,9 +2157,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       debugPrint('Prompt rejected: $e');
       if (!isClosed) AppToast.show(Tx.chatSendFailed.tr);
       isPromptPending.value = false;
-      _hasOptimisticUserMsg = false;
-      chatState.messages.remove(userMsg.id);
-      chatState.messageOrder.remove(userMsg.id);
+      _localPrompts.reject(chatState, userMsg.id);
       _refreshMessages();
       pendingImages.assignAll(imagesToSend);
       pendingFiles.assignAll(files);

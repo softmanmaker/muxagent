@@ -324,6 +324,44 @@ class ChatScreen extends GetView<ChatViewModel> {
               );
             }),
 
+            Obx(() {
+              final queue = controller.queuedPrompts;
+              if (queue.isEmpty) return const SizedBox.shrink();
+              final preview = queue.first.parts
+                  .map((part) => part.text ?? Tx.chatPickImages.tr)
+                  .join(' ')
+                  .trim();
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.schedule,
+                      size: 16,
+                      color: AppTheme.textTertiary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text('${queue.length}'),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.sans(
+                          fontSize: 13,
+                          color: AppTheme.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+
             // Input bar
             Obx(() {
               final previews = controller.pendingPreviews.toList();

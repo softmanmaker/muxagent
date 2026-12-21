@@ -19,6 +19,51 @@ class _PendingPart {
   });
 }
 
+// The daemon acknowledges enqueueing before the preceding response ends.
+// Keep waiting input out of the transcript and its persisted snapshot.
+class LocalPromptQueue {
+  final List<Message> waiting;
+  String? activeId;
+
+  LocalPromptQueue(this.waiting);
+
+  void submit(
+    ChatState target,
+    Message message, {
+    required bool busy,
+    required bool interrupt,
+  }) {
+    if (busy || waiting.isNotEmpty) {
+      waiting.insert(interrupt ? 0 : waiting.length, message);
+      return;
+    }
+    activeId = message.id;
+    target.finalizeMessage(message);
+  }
+
+  bool afterEvent(ChatState target, AgentEvent event) {
+    // Scoped history uses seq=0. Historical turns cannot release new input.
+    if (event.seq <= 0 ||
+        (event.type != EventType.runFinished &&
+            event.type != EventType.runFailed)) {
+      return false;
+    }
+    activeId = null;
+    if (waiting.isEmpty) return false;
+    final next = waiting.removeAt(0);
+    activeId = next.id;
+    target.finalizeMessage(next);
+    return true;
+  }
+
+  void reject(ChatState target, String id) {
+    waiting.removeWhere((message) => message.id == id);
+    if (activeId == id) activeId = null;
+    target.messages.remove(id);
+    target.messageOrder.remove(id);
+  }
+}
+
 class ChatState {
   final String sessionId;
   final messages = <String, Message>{};
@@ -177,22 +222,25 @@ class ChatState {
     planEntries = entries;
   }
 
-  bool adoptLocalOptimisticUserMessage(String authoritativeMessageId) {
+  bool adoptLocalOptimisticUserMessage(
+    String authoritativeMessageId, {
+    String? localId,
+  }) {
     if (authoritativeMessageId.isEmpty) {
       return false;
     }
 
-    final optimisticMessageId = messageOrder.cast<String?>().firstWhere((
-      messageId,
-    ) {
-      if (messageId == null) {
-        return false;
-      }
-      final message = messages[messageId];
-      return message != null &&
-          message.role == MessageRole.user &&
-          message.id.startsWith('local-');
-    }, orElse: () => null);
+    final optimisticMessageId =
+        localId ??
+        messageOrder.cast<String?>().firstWhere((messageId) {
+          if (messageId == null) {
+            return false;
+          }
+          final message = messages[messageId];
+          return message != null &&
+              message.role == MessageRole.user &&
+              message.id.startsWith('local-');
+        }, orElse: () => null);
 
     if (optimisticMessageId == null) {
       return false;
