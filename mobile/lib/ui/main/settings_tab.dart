@@ -4,6 +4,7 @@ import 'package:muxagent/config/app_typography.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../config/theme.dart';
+import '../../data/repositories/prompt_delivery_preference.dart';
 import '../../domain/paired_machine.dart';
 import '../../i18n/tx.dart';
 import '../common/relay_status_pill.dart';
@@ -87,6 +88,7 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
                                 onTap: controller.showPasteUrlDialog,
                               ),
                               _buildSectionLabel(Tx.settingsConfiguration.tr),
+                              _deliverySetting(),
                               _buildSettingsRow(
                                 icon: LucideIcons.mic,
                                 label: Tx.settingsSpeechToText.tr,
@@ -173,6 +175,35 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
                   },
                 ),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _deliverySetting() {
+    final preference = Get.find<PromptDeliveryPreference>();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(Tx.sendingDuringRun.tr, style: AppTypography.sans(fontSize: 15)),
+          const SizedBox(height: 8),
+          Obx(
+            () => Wrap(
+              spacing: 8,
+              children: [
+                for (final interrupt in [false, true])
+                  ChoiceChip(
+                    label: Text(
+                      interrupt ? Tx.chatInterrupt.tr : Tx.chatQueue.tr,
+                    ),
+                    selected: preference.interrupt.value == interrupt,
+                    onSelected: (_) => preference.select(interrupt),
+                  ),
+              ],
             ),
           ),
         ],

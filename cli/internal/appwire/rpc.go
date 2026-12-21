@@ -283,6 +283,7 @@ type SessionAttachResult struct {
 }
 
 type ResolvedSession struct {
+	CreatedAt     time.Time                         `json:"createdAt,omitzero"`
 	SessionID     string                            `json:"sessionId"`
 	CWD           string                            `json:"cwd"`
 	Title         string                            `json:"title"`

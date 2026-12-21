@@ -2076,3 +2076,15 @@ func (m *Manager) DesktopStatus() string {
 	}
 	return "not attached"
 }
+
+func (m *Manager) AnswerQuestion(ctx context.Context, id, text string) (bool, error) {
+	client, _, err := m.runtimeForSession(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	native, ok := client.(*acp.Codex)
+	if !ok {
+		return false, fmt.Errorf("not a Codex session")
+	}
+	return native.AnswerQuestion(ctx, id, text)
+}

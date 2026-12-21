@@ -14,7 +14,7 @@ func (c *Codex) desktopStatus(id string, status appwire.SessionStatus) {
 	meta := c.desktopMeta[id]
 	cwd := first(c.sessions[id].cwd, meta.CWD)
 	c.mu.Unlock()
-	c.emit(appwire.Event{Type: appwire.EventSessionStatus, SessionID: id, At: now, SessionInfo: &appwire.SessionStatusEvent{App: appwire.SessionStatusEventApp{ID: id, Status: status, Runtime: "codex", CWD: cwd, Title: meta.Name, UpdatedAt: now}}})
+	c.emit(appwire.Event{Type: appwire.EventSessionStatus, SessionID: id, At: now, SessionInfo: &appwire.SessionStatusEvent{App: appwire.SessionStatusEventApp{ID: id, Status: status, Runtime: "codex", CWD: cwd, Title: meta.Name, CreatedAt: meta.creationTime(), UpdatedAt: now}}})
 }
 
 func (c *Codex) desktopStart(id, turn string) {

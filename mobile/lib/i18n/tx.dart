@@ -228,6 +228,9 @@ class Tx {
   static const chatRefresh = 'chat.chatRefresh';
   static const chatForceRefresh = 'chat.chatForceRefresh';
   static const chatForceRefreshHint = 'chat.chatForceRefreshHint';
+  static const verificationNeeded = 'chat.verificationNeeded';
+  static const desktopRequired = 'chat.desktopRequired';
+  static const sendingDuringRun = 'settings.sendingDuringRun';
   static const chatQueue = 'chat.chatQueue';
   static const chatInterrupt = 'chat.chatInterrupt';
   static const chatWriterBusy = 'chat.chatWriterBusy';

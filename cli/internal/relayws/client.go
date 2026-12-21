@@ -609,7 +609,11 @@ func (c *Client) deliverEvent(event appwire.Event, includeHints bool) error {
 			Ciphertext: ciphertext,
 		}
 		if includeHints && event.NotificationRef != "" {
-			c.enqueueNotification(session, event.NotificationID, event.NotificationRef, string(event.Type))
+			category := string(event.Type)
+			if event.Type == appwire.EventApprovalRequested && event.Approval != nil && event.Approval.App.ToolKind == "deviceVerification" {
+				category = "verification.requested"
+			}
+			c.enqueueNotification(session, event.NotificationID, event.NotificationRef, category)
 		}
 		return msg, nil
 	})

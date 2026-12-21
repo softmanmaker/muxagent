@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../../../i18n/tx.dart';
+import 'package:get/get.dart';
 
 import '../../repositories/paired_machine_repository.dart';
 import '../api/relay_service.dart';
@@ -35,8 +39,49 @@ class PushNotificationService {
        _crypto = crypto,
        _machines = machines;
 
+  // The open-source APK has no Firebase project. Local alerts work while
+  // Android still delivers encrypted session events to the running app.
+  Future<void> _initLocalVerification(NotificationInbox inbox) async {
+    const channel = MethodChannel('muxagent.verification');
+    void open(Object? data) {
+      if (data is Map) inbox.open(Map<String, dynamic>.from(data));
+    }
+
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'open') open(call.arguments);
+    });
+    Future<void> send(String method, Map<String, String> data) async {
+      try {
+        await channel.invokeMethod<void>(method, data);
+      } catch (_) {
+        debugPrint('[Push] Local alert unavailable');
+      }
+    }
+
+    inbox.onVerification = (event) {
+      unawaited(
+        send('show', {
+          'machine': event.machineId,
+          'ref': event.notificationRef!,
+          'tag': '${event.machineId}/${event.approval!.id}',
+          'text': Tx.verificationNeeded.tr,
+        }),
+      );
+    };
+    inbox.onResolved = (machine, id) =>
+        unawaited(send('cancel', {'tag': '$machine/$id'}));
+    try {
+      open(await channel.invokeMethod('init'));
+    } catch (_) {
+      debugPrint('[Push] Local alerts unavailable');
+    }
+  }
+
   Future<void> init() async {
     if (!_enabled) {
+      if (Platform.isAndroid && notifications != null) {
+        await _initLocalVerification(notifications!);
+      }
       debugPrint('[Push] Firebase disabled; skipping push init');
       return;
     }

@@ -5,15 +5,35 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 )
 
 type nativeItem struct {
-	ID, Type, Text, Command, Status, AggregatedOutput, Tool, Query string
-	Content                                                        []struct{ Type, Text string }
-	Changes, Arguments, Result                                     json.RawMessage
+	Questions []struct {
+		Title   string   `json:"title"`
+		Options []string `json:"options"`
+	}
+
+	ID, ClientID, Type, Text, Command, Status, AggregatedOutput, Tool, Query string
+	Content                                                                  []struct{ Type, Text string }
+	Changes, Arguments, Result                                               json.RawMessage
+}
+
+func (it nativeItem) userText() string {
+	var parts []string
+	for _, v := range it.Content {
+		switch v.Type {
+		case "text", "input_text", "inputText":
+			parts = append(parts, v.Text)
+		case "image", "localImage":
+			parts = append(parts, "[image]")
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 type nativeTurn struct {
@@ -23,12 +43,15 @@ type nativeTurn struct {
 }
 
 type activeTurn struct {
-	desktopDone chan struct{}
-	interrupt   bool
-	id          string
-	done        chan nativeTurn
-	streamed    map[string]bool
-	usage       *domain.PromptUsage
+	desktopDone   chan struct{}
+	seenUsers     map[string]bool
+	pendingSteers map[string][]string
+	mobileInput   bool
+	interrupt     bool
+	id            string
+	done          chan nativeTurn
+	streamed      map[string]bool
+	usage         *domain.PromptUsage
 }
 
 func encode(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
@@ -40,16 +63,16 @@ func chunk(id, text string) json.RawMessage {
 func renderItem(client *Client, id string, it nativeItem, completed, includeText bool) {
 	switch it.Type {
 	case "agentMessage":
+		if completed && len(it.Questions) > 0 {
+			client.emit(messagePartEvent(appwire.EventMessageDelta, id, nil, appwire.MessagePartEventApp{Role: appwire.MessageRoleAgent, MessageID: it.ID, PartID: it.ID + "/questions", PartType: "questions", Delta: string(encode(it.Questions))}))
+			return
+		}
 		if completed && includeText && it.Text != "" {
 			client.handleAgentMessageChunk(id, chunk(it.ID, it.Text))
 		}
-	case "userMessage":
+	case "userMessage", "steeringUserMessage":
 		if includeText && completed {
-			for _, v := range it.Content {
-				if v.Type == "text" {
-					client.handleUserMessageChunk(id, chunk(it.ID, v.Text))
-				}
-			}
+			client.handleUserMessageChunk(id, chunk(it.ID, it.userText()))
 		}
 	case "commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "collabAgentToolCall":
 		kind := map[string]string{"commandExecution": "execute", "fileChange": "edit", "webSearch": "search"}[it.Type]
@@ -115,7 +138,7 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 		c.mu.Unlock()
 		return "", nil, err
 	}
-	a := &activeTurn{done: make(chan nativeTurn, 1), streamed: map[string]bool{}}
+	a := &activeTurn{mobileInput: true, done: make(chan nativeTurn, 1), streamed: map[string]bool{}}
 	c.turns[id] = a
 	c.mu.Unlock()
 	defer func() { c.clearApprovals(id); c.mu.Lock(); delete(c.turns, id); c.mu.Unlock() }()
@@ -218,11 +241,15 @@ func (c *Codex) Cancel(ctx context.Context, id string) error {
 
 func (c *Codex) notification(n *Notification) {
 	var e struct {
-		ThreadID, TurnID, ItemID, Delta, RequestID string
-		Thread                                     struct{ ID, CWD, Name, Preview string }
-		Item                                       nativeItem
-		Turn                                       nativeTurn
-		TokenUsage                                 struct {
+		ThreadID, TurnID, ItemID, Delta string
+		RequestID                       any
+		Thread                          struct {
+			ID, CWD, Name, Preview string
+			CreatedAt              int64
+		}
+		Item       nativeItem
+		Turn       nativeTurn
+		TokenUsage struct {
 			Total              struct{ InputTokens, OutputTokens, CachedInputTokens, TotalTokens int64 }
 			ModelContextWindow int64
 		}
@@ -231,13 +258,13 @@ func (c *Codex) notification(n *Notification) {
 		return
 	}
 	id := e.ThreadID
-	if c.shared && n.Method == "muxagent/approvalResolved" {
-		c.desktopReplied(e.RequestID)
+	if n.Method == "serverRequest/resolved" || n.Method == "muxagent/approvalResolved" {
+		c.desktopReplied((&IncomingMessage{ID: e.RequestID}).IDString())
 		return
 	}
 	if c.shared && n.Method == "thread/started" && e.Thread.ID != "" {
 		c.mu.Lock()
-		c.desktopMeta[e.Thread.ID] = threadData{CWD: e.Thread.CWD, Name: first(e.Thread.Name, e.Thread.Preview)}
+		c.desktopMeta[e.Thread.ID] = threadData{CreatedAt: e.Thread.CreatedAt, CWD: e.Thread.CWD, Name: first(e.Thread.Name, e.Thread.Preview)}
 		c.mu.Unlock()
 		return
 	}
@@ -259,22 +286,23 @@ func (c *Codex) notification(n *Notification) {
 	}
 	c.mu.Unlock()
 	switch n.Method {
+	case "turn/started":
+		for _, item := range e.Turn.Items {
+			c.forwardUser(id, t, item)
+		}
 	case "item/agentMessage/delta":
 		t.streamed[e.ItemID] = true
 		c.handleAgentMessageChunk(id, chunk(e.ItemID, e.Delta))
 	case "item/started", "item/completed":
-		if e.Item.Type == "userMessage" {
-			if t.desktopDone != nil && n.Method == "item/completed" {
-				for _, v := range e.Item.Content {
-					if v.Type == "text" {
-						c.handleUserInput(id, chunk(e.Item.ID, v.Text), true)
-					}
-				}
-			}
+		if e.Item.Type == "userMessage" || e.Item.Type == "steeringUserMessage" {
+			c.forwardUser(id, t, e.Item)
 		} else {
 			renderItem(c.Client, id, e.Item, n.Method == "item/completed", !t.streamed[e.Item.ID])
 		}
 	case "turn/completed":
+		for _, item := range e.Turn.Items {
+			c.forwardUser(id, t, item)
+		}
 		if t.desktopDone != nil {
 			c.desktopFinish(id, t, e.Turn)
 			return
@@ -288,48 +316,65 @@ func (c *Codex) notification(n *Notification) {
 	}
 }
 
-func (c *Codex) request(req *IncomingMessage) {
-	var v struct{ ThreadID, TurnID, ItemID, Command, Reason, CWD string }
-	json.Unmarshal(req.Params, &v)
-	c.mu.Lock()
-	t := c.turns[v.ThreadID]
-	active := t != nil && (t.id == "" || v.TurnID == t.id)
-	c.mu.Unlock()
-	switch req.Method {
-	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-		if !active && !c.shared {
-			_ = c.transport.Respond(req.ID, object{"decision": "decline"})
+// The first input of a mobile-origin turn already has an optimistic bubble.
+// Subsequent desktop steering messages still need to cross the bridge.
+func (c *Codex) forwardUser(id string, t *activeTurn, item nativeItem) {
+	if item.Type != "userMessage" && item.Type != "steeringUserMessage" {
+		return
+	}
+	text := item.userText()
+	if text == "" {
+		return
+	}
+	if t.seenUsers == nil {
+		t.seenUsers = map[string]bool{}
+	}
+	key := first(item.ID, item.ClientID, text)
+	if item.Type == "steeringUserMessage" {
+		if t.seenUsers[key] {
 			return
 		}
-		kind := "execute"
-		if req.Method == "item/fileChange/requestApproval" {
-			kind = "edit"
+		if t.pendingSteers == nil {
+			t.pendingSteers = map[string][]string{}
 		}
-		req.Params = encode(object{"sessionId": v.ThreadID, "toolCall": object{"toolCallId": v.ItemID, "title": first(v.Command, v.Reason, "File change"), "kind": kind, "rawInput": object{"command": v.Command, "cwd": v.CWD, "reason": v.Reason}},
-			"options": []object{{"optionId": "accept", "kind": "allow_once", "name": "Allow once"}, {"optionId": "decline", "kind": "reject_once", "name": "Deny"}}})
-		c.handlePermissionRequest(req)
-	default:
-		_ = c.transport.send(object{"id": req.ID, "error": object{"code": -32601, "message": "unsupported Codex request"}})
+		t.pendingSteers[text] = append(t.pendingSteers[text], key)
+	} else {
+		// An actual item may carry the client ID or only a new server ID.
+		for i, pending := range t.pendingSteers[text] {
+			if pending == item.ClientID || pending == item.ID || (item.ClientID == "" && !t.seenUsers[key]) {
+				t.pendingSteers[text] = append(t.pendingSteers[text][:i], t.pendingSteers[text][i+1:]...)
+				t.seenUsers[key] = true
+				return
+			}
+		}
+		if t.seenUsers[key] {
+			return
+		}
+		if item.ClientID != "" {
+			t.seenUsers[item.ClientID] = true
+		}
 	}
+	t.seenUsers[key] = true
+	if t.mobileInput {
+		t.mobileInput = false
+		if !strings.HasPrefix(text, "<send_user_message_question_reply>") {
+			return
+		}
+	}
+	c.handleUserInput(id, chunk(item.ID, text), true)
 }
 
 func (c *Codex) clearApprovals(id string) {
 	c.permMu.Lock()
-	defer c.permMu.Unlock()
+	var resolved []string
 	for k, v := range c.pendingPerm {
 		if v.request.ACP != nil && v.request.ACP.SessionID == id {
 			delete(c.pendingPerm, k)
+			resolved = append(resolved, k)
 		}
 	}
-}
-
-func (c *Codex) ReplyPermission(ctx context.Context, id, request, option string) error {
-	c.permMu.Lock()
-	defer c.permMu.Unlock()
-	v := c.pendingPerm[request]
-	if v == nil || v.request.ACP == nil || v.request.ACP.SessionID != id || option != "accept" && option != "decline" {
-		return errors.New("invalid approval")
+	c.permMu.Unlock()
+	for _, request := range resolved {
+		c.emit(appwire.Event{Type: appwire.EventApprovalReplied, SessionID: id, At: time.Now(), Approval: &appwire.ApprovalRequest{App: appwire.ApprovalApp{RequestID: request}}})
 	}
-	delete(c.pendingPerm, request)
-	return c.transport.Respond(v.rpcID, object{"decision": option})
 }

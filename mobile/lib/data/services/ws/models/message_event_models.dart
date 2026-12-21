@@ -65,7 +65,7 @@ class AcpContentChunkDto {
   factory AcpContentChunkDto.fromJson(Map<String, dynamic> json) {
     return AcpContentChunkDto(
       meta: _nullableObject(json, '_meta'),
-      sessionUpdate: _requireString(json, 'sessionUpdate'),
+      sessionUpdate: _nullableString(json, 'sessionUpdate') ?? '',
       messageId: _nullableString(json, 'messageId'),
       content: AcpContentBlockDto.fromJson(_requireObject(json, 'content')),
     );

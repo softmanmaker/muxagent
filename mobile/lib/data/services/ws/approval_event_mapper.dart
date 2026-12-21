@@ -86,6 +86,12 @@ class ApprovalEventMapper {
       title: _nonEmpty(app.title) ?? _nonEmpty(acp?.toolCall.title) ?? '',
       kind: _nonEmpty(app.toolKind) ?? _nonEmpty(acp?.toolCall.kind),
       bodyText: _nonEmpty(app.bodyText),
+      interaction:
+          app.runtime == 'codex' &&
+              acp?.toolCall.rawInput is Map &&
+              (acp!.toolCall.rawInput as Map)['method'] is String
+          ? Map<String, dynamic>.from(acp.toolCall.rawInput as Map)
+          : null,
       command: command,
       cwd: _nonEmpty(app.cwd),
       reason: _nonEmpty(app.reason),

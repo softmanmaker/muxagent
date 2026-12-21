@@ -80,6 +80,7 @@ enum MessageRole {
 enum PartType {
   text('text'),
   reasoning('reasoning'),
+  questions('questions'),
   file('file'),
   media('media'),
   tool('tool');

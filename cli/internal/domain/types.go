@@ -20,6 +20,7 @@ const (
 
 // SessionSummary is a lightweight ACP session list entry.
 type SessionSummary struct {
+	CreatedAt     time.Time                         `json:"createdAt,omitzero"`
 	SessionID     string                            `json:"sessionId"`
 	CWD           string                            `json:"cwd"`
 	Title         string                            `json:"title"`

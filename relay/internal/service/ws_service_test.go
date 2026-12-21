@@ -816,7 +816,7 @@ func TestWSService_ForwardMachineEventPushesWhenClientConnected(t *testing.T) {
 }
 
 func TestTypedNotification(t *testing.T) {
-	for _, category := range []string{"approval.requested", "run.failed", "run.finished", "other"} {
+	for _, category := range []string{"approval.requested", "verification.requested", "run.failed", "run.finished", "other"} {
 		raw, err := json.Marshal(map[string]string{"type": "notify", "event": category, "nonce": base64.StdEncoding.EncodeToString(make([]byte, 24)), "ciphertext": base64.StdEncoding.EncodeToString(make([]byte, 52))})
 		require.NoError(t, err)
 		hint, ok := parseEncryptedNotification(raw)

@@ -58,6 +58,7 @@ type bridge struct {
 	approvals map[string][]byte
 	ready     chan struct{}
 	initID    string
+	steers    map[string]steerInput
 }
 
 type frame struct {
@@ -116,12 +117,22 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	if p == nil && f.Method == "initialize" && f.ID != nil {
 		b.initID = string(f.ID)
 	}
+	if p == nil && f.Method == "turn/steer" && f.ID != nil {
+		b.rememberSteer(string(f.ID), line)
+	}
 	valid := p == nil || b.peer == p
 	response := f.Method == "" && f.ID != nil
 	if response && valid {
 		key := string(f.ID)
 		var pending []byte
 		pending, valid = b.approvals[key]
+		if valid && p != nil {
+			var pendingFrame frame
+			if json.Unmarshal(pending, &pendingFrame) != nil || !isApproval(pendingFrame.Method) {
+				b.mu.Unlock()
+				return errors.New("unexpected shared reply")
+			}
+		}
 		if valid && p == nil {
 			var req frame
 			if json.Unmarshal(pending, &req) == nil && isApproval(req.Method) {
@@ -141,7 +152,7 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	}
 	if !response && p != nil {
 		switch f.Method {
-		case "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt":
+		case "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt", "turn/steer":
 		default:
 			return errors.New("unexpected shared RPC")
 		}
@@ -165,6 +176,7 @@ func (b *bridge) downstream(line []byte) error {
 	}
 	b.mu.Lock()
 	if f.Method == "" && f.ID != nil {
+		b.acknowledgeSteer(string(f.ID), line)
 		// Some desktop clients omit the optional initialized notification.
 		// Match the actual server success, never an unrelated RPC or error.
 		if b.initID == string(f.ID) {
@@ -192,6 +204,13 @@ func (b *bridge) downstream(line []byte) error {
 			b.approvals[string(f.ID)] = line
 		}
 		switch f.Method {
+		case "serverRequest/resolved":
+			var resolved struct {
+				Params struct{ RequestID json.RawMessage }
+			}
+			if json.Unmarshal(line, &resolved) == nil {
+				delete(b.approvals, string(resolved.Params.RequestID))
+			}
 		case "turn/started":
 			b.active[f.Params.ThreadID] = line
 		case "turn/completed":
@@ -206,7 +225,11 @@ func (b *bridge) downstream(line []byte) error {
 	return err
 }
 func isApproval(method string) bool {
-	return method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval"
+	switch method {
+	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/tool/requestUserInput", "item/permissions/requestApproval", "mcpServer/elicitation/request", "applyPatchApproval", "execCommandApproval":
+		return true
+	}
+	return false
 }
 
 func (b *bridge) attach(conn net.Conn) {

@@ -27,6 +27,7 @@ class ApprovalRequest {
   final String title;
   final String? kind;
   final String? bodyText;
+  final Map<String, dynamic>? interaction;
   final ApprovalCommand? command;
   final String? cwd;
   final String? reason;
@@ -44,6 +45,7 @@ class ApprovalRequest {
     required this.title,
     this.kind,
     this.bodyText,
+    this.interaction,
     this.command,
     this.cwd,
     this.reason,

@@ -145,13 +145,13 @@ void main() {
     );
 
     test(
-      'does not enqueue a reconnect when the machine is already connected',
+      'explicit reconnect reaches the coordinator even with an active session',
       () async {
         wsRepo.setActiveSessionIds({'machine-1'});
 
         await viewModel.connectMachine(machineRepo.machines.first);
 
-        expect(connectCalls, 0);
+        expect(connectCalls, 1);
         expect(viewModel.connectingMachines, isEmpty);
       },
     );

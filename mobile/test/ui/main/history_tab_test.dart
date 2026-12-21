@@ -64,6 +64,8 @@ class _FakeWsSessionRepository extends WsSessionRepository {
 }
 
 class _FakeReconnectRecoveryCoordinator extends ReconnectRecoveryCoordinator {
+  int attempts = 0;
+
   _FakeReconnectRecoveryCoordinator({
     required super.machines,
     required super.wsRepo,
@@ -76,6 +78,7 @@ class _FakeReconnectRecoveryCoordinator extends ReconnectRecoveryCoordinator {
     TranscriptRecoveryMode transcriptMode =
         TranscriptRecoveryMode.replayIfPossible,
   }) async {
+    attempts++;
     return ReconnectRecoveryResult(
       machineId: machineId,
       transcript: TranscriptRecoveryState.skipped,
@@ -116,6 +119,7 @@ void main() {
     late EventRepository eventRepo;
     late FakePairedMachineRepository machineRepo;
     late MainShellViewModel shell;
+    late _FakeReconnectRecoveryCoordinator recovery;
     late HistoryTabViewModel history;
 
     setUp(() {
@@ -127,13 +131,14 @@ void main() {
         machineId: 'machine-2',
       );
       machineRepo = FakePairedMachineRepository([_buildMachine('machine-1')]);
+      recovery = _FakeReconnectRecoveryCoordinator(
+        machines: machineRepo,
+        wsRepo: wsRepo,
+        eventRepo: eventRepo,
+      );
       shell = MainShellViewModel(
         machineRepo: machineRepo,
-        recovery: _FakeReconnectRecoveryCoordinator(
-          machines: machineRepo,
-          wsRepo: wsRepo,
-          eventRepo: eventRepo,
-        ),
+        recovery: recovery,
         wsRepo: wsRepo,
         eventRepo: eventRepo,
       );
@@ -170,6 +175,30 @@ void main() {
 
       expect(find.text('host-machine-2'), findsOneWidget);
       expect(find.textContaining('~/project · host-machine-2'), findsOneWidget);
+      expect(recovery.attempts, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(recovery.attempts, 2);
+      // Flutter checks pending timers before the group tearDown runs.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await Get.delete<HistoryTabViewModel>(force: true);
+      await Get.delete<MainShellViewModel>(force: true);
+      expect(shell.isClosed, isTrue);
+    });
+
+    testWidgets('background cancels pending retries', (tester) async {
+      await machineRepo.saveMachine(_buildMachine('machine-2'));
+      await tester.pump();
+      expect(recovery.attempts, 1);
+      shell.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await tester.pump();
+    });
+
+    testWidgets('unpair cancels pending retries immediately', (tester) async {
+      await machineRepo.saveMachine(_buildMachine('machine-2'));
+      await tester.pump();
+      expect(recovery.attempts, 1);
+      await machineRepo.removeMachine('machine-2');
+      await tester.pump();
     });
   });
 }

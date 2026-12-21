@@ -13,6 +13,7 @@ class ResolvedSessionSnapshot {
   final String cwd;
   final String runtime;
   final SessionStatus status;
+  final DateTime? createdAt;
   final DateTime? updatedAt;
   final SessionConfigSnapshot? configSnapshot;
 
@@ -22,6 +23,7 @@ class ResolvedSessionSnapshot {
     required this.cwd,
     this.runtime = '',
     required this.status,
+    this.createdAt,
     required this.updatedAt,
     this.configSnapshot,
   });
@@ -53,6 +55,7 @@ class RpcResultMapper {
             cwd: session.cwd?.trim() ?? '',
             runtime: session.runtime?.trim() ?? '',
             status: SessionStatus.fromValue(session.status?.trim() ?? 'idle'),
+            createdAt: session.createdAt,
             updatedAt: session.updatedAt,
             configSnapshot: session.configOptions == null
                 ? null

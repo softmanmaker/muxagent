@@ -46,6 +46,8 @@ class NotificationInbox {
   final Future<void> Function(String machine) recover;
   final Future<void> Function(String machine, String id) acknowledge;
   final bool Function() isForeground;
+  void Function(AgentEvent)? onVerification;
+  void Function(String, String)? onResolved;
   final Duration grace;
 
   final Future<AgentEvent?> Function(String machine, String ref)? resolve;
@@ -141,8 +143,9 @@ class NotificationInbox {
     if (key != _tap ||
         _navigate == null ||
         target == null ||
-        target.sessionId?.isNotEmpty != true)
+        target.sessionId?.isNotEmpty != true) {
       return false;
+    }
     _tap = null;
     _deadline?.cancel();
     _navigate!(target);
@@ -150,6 +153,9 @@ class NotificationInbox {
   }
 
   void applied(AgentEvent event) {
+    if (event.type == EventType.approvalReplied && event.approval != null) {
+      onResolved?.call(event.machineId, event.approval!.id);
+    }
     final id = event.notificationId;
     final ref = event.notificationRef;
     if (id == null || id.length != 36 || ref == null || ref.isEmpty) return;
@@ -158,6 +164,10 @@ class NotificationInbox {
     if (_received.containsKey(key)) return;
     if (_received.length >= 512) _received.remove(_received.keys.first);
     _received[key] = NotificationTarget(event);
+    if (event.type == EventType.approvalRequested &&
+        event.approval?.kind == 'deviceVerification') {
+      onVerification?.call(event);
+    }
     _deliver(key);
     if (isForeground()) {
       unawaited(acknowledge(event.machineId, id).catchError((Object _) {}));
@@ -173,8 +183,9 @@ class NotificationInbox {
         nonce is! String ||
         nonce.length != 32 ||
         encrypted is! String ||
-        encrypted.length != 72)
+        encrypted.length != 72) {
       return null;
+    }
     return (machine, '$nonce.$encrypted');
   }
 

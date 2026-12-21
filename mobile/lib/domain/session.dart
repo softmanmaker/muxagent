@@ -14,7 +14,7 @@ class AgentSession {
   String? mode;
   SessionConfigSnapshot configSnapshot;
   bool isRead;
-  final DateTime createdAt;
+  DateTime createdAt;
   DateTime updatedAt;
 
   AgentSession({

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:muxagent/data/repositories/prompt_delivery_preference.dart';
 import 'package:muxagent/data/repositories/event_repository.dart';
 import 'package:muxagent/data/repositories/paired_machine_repository.dart';
 import 'package:muxagent/data/repositories/reconnect_recovery_coordinator.dart';
@@ -79,7 +81,9 @@ void main() {
     late FakePairedMachineRepository machineRepo;
     late MainShellViewModel shell;
 
-    setUp(() {
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      Get.put(PromptDeliveryPreference(await SharedPreferences.getInstance()));
       registerTestTranslations();
       final machine = _buildMachine('machine-1');
       machineRepo = FakePairedMachineRepository([machine]);
@@ -117,6 +121,7 @@ void main() {
     });
 
     tearDown(() {
+      Get.delete<PromptDeliveryPreference>(force: true);
       Get.delete<SettingsTabViewModel>(force: true);
       Get.delete<HistoryTabViewModel>(force: true);
       Get.delete<ActiveTabViewModel>(force: true);

@@ -77,6 +77,8 @@ func (s *pushServiceImpl) SendPushForHint(ctx context.Context, masterID uuid.UUI
 
 func pushContentForEvent(event string) (title, body string) {
 	switch event {
+	case "verification.requested":
+		return "Device verification needed", "Complete identity verification on your computer"
 	case "approval.requested":
 		return "Approval Needed", "An agent is waiting for your approval"
 	case "run.failed":

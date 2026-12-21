@@ -530,6 +530,7 @@ func (s *Service) wireResolvedSessions(sessions []domain.SessionSummary) []appwi
 			CWD:           session.CWD,
 			Title:         session.Title,
 			Runtime:       session.Runtime,
+			CreatedAt:     session.CreatedAt,
 			UpdatedAt:     session.UpdatedAt,
 			Status:        sessionStatusToWire(s.ResolvedSessionStatus(session.SessionID)),
 			ConfigOptions: session.ConfigOptions,
@@ -572,6 +573,22 @@ func (s *Service) Prompt(ctx context.Context, params appwire.PromptParams) (any,
 		content = []domain.ContentBlock{{Type: "text", Text: params.Text}}
 	}
 
+	if params.Delivery == "answer" {
+		responder, ok := s.runtime.(interface {
+			AnswerQuestion(context.Context, string, string) (bool, error)
+		})
+		if !ok || len(content) != 1 || content[0].Type != "text" || !strings.HasPrefix(content[0].Text, "<send_user_message_question_reply>") {
+			return nil, "invalid question reply"
+		}
+		sent, err := responder.AnswerQuestion(ctx, sessionID, content[0].Text)
+		if err != nil {
+			return nil, err.Error()
+		}
+		if sent {
+			return appwire.AcceptedResult{Accepted: true}, ""
+		}
+		params.Delivery = "queue"
+	}
 	return s.schedulePrompt(ctx, sessionID, content, params.Delivery)
 }
 

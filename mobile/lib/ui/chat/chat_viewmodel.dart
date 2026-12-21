@@ -8,9 +8,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/event_repository.dart';
+import '../../data/repositories/prompt_delivery_preference.dart';
 import '../../data/repositories/reconnect_recovery_coordinator.dart';
 import '../../data/repositories/session_chat_cache_dto.dart';
 import '../../data/repositories/session_chat_cache_repository.dart';
@@ -348,17 +348,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       ) &&
       !isPromptPending.value &&
       !isCancelingRun.value;
-  final interruptOnSend = false.obs;
-  bool _deliveryChanged = false;
-  Future<void> setInterruptOnSend(bool value) async {
-    _deliveryChanged = true;
-    interruptOnSend.value = value;
-    await (await SharedPreferences.getInstance()).setBool(
-      'chat.interruptOnSend',
-      value,
-    );
-  }
-
   bool get canMutateSession =>
       uiMode.value == ChatUiMode.normal &&
       currentTransportState == ConnState.connected &&
@@ -464,14 +453,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   @override
   void onInit() {
     super.onInit();
-    unawaited(
-      SharedPreferences.getInstance().then((prefs) {
-        if (!isClosed && !_deliveryChanged) {
-          interruptOnSend.value =
-              prefs.getBool('chat.interruptOnSend') ?? false;
-        }
-      }),
-    );
     WidgetsBinding.instance.addObserver(this);
     final args = Get.arguments as Map<String, dynamic>;
     machineId = args['machineId'] as String;
@@ -760,6 +741,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         title: existing.title.isNotEmpty ? existing.title : approval.title,
         kind: existing.kind ?? approval.kind,
         bodyText: existing.bodyText ?? approval.bodyText,
+        interaction: approval.interaction ?? existing.interaction,
         command: existing.command ?? approval.command,
         cwd: existing.cwd ?? approval.cwd,
         reason: existing.reason ?? approval.reason,
@@ -2018,7 +2000,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final busy =
         sessionStatus.value == SessionStatus.running ||
         sessionStatus.value == SessionStatus.waitingApproval;
-    final interrupt = busy && interruptOnSend.value;
+    final interrupt = Get.find<PromptDeliveryPreference>().interrupt.value;
     inputController.clear();
 
     // Snapshot pending images and clear state
@@ -2122,8 +2104,24 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  Future<void> replyApproval(String requestId, String optionId) async {
-    if (!canReplyApprovals) return;
+  Future<bool> answerQuestions(String text) async {
+    if (!canReplyApprovals) return false;
+    try {
+      await _wsRepo.promptSession(
+        machineId: machineId,
+        sessionId: sessionId,
+        content: [PromptContentBlock.text(text)],
+        answeringQuestion: true,
+      );
+      return true;
+    } catch (_) {
+      AppToast.show(Tx.commonError.tr);
+      return false;
+    }
+  }
+
+  Future<bool> replyApproval(String requestId, String optionId) async {
+    if (!canReplyApprovals) return false;
     try {
       await _wsRepo.replyApproval(
         machineId: machineId,
@@ -2132,8 +2130,10 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         optionId: optionId,
       );
       unawaited(_reconcileSessionTruthAfterAck());
-    } catch (e) {
-      debugPrint('[ChatVM] replyApproval FAILED: $e');
+      return true;
+    } catch (_) {
+      AppToast.show(Tx.commonError.tr);
+      return false;
     }
   }
 

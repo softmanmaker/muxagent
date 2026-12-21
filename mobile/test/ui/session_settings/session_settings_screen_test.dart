@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:muxagent/bindings/session_settings_binding.dart';
 import 'package:muxagent/data/repositories/event_repository.dart';
 import 'package:muxagent/data/repositories/paired_machine_repository.dart';
 import 'package:muxagent/data/repositories/reconnect_recovery_coordinator.dart';
@@ -36,6 +37,9 @@ class _FakeWsSessionRepository extends WsSessionRepository {
 
   _FakeWsSessionRepository()
     : super(relay: _NoopRelayWsClient(), sessions: SessionManager());
+
+  @override
+  Rx<ConnState> stateFor(String id) => connectionStateValue;
 
   @override
   RxBool get relayConnected => relayConnectedValue;
@@ -83,6 +87,8 @@ class _TestChatViewModel extends ChatViewModel {
   // ignore: must_call_super
   void onInit() {
     sessionId = 'session-1';
+    machineId = 'machine-1';
+    uiMode.value = ChatUiMode.normal;
   }
 
   @override
@@ -117,6 +123,7 @@ void main() {
       wsRepo = _FakeWsSessionRepository();
       chatVm = _TestChatViewModel(wsRepo: wsRepo);
       Get.put<ChatViewModel>(chatVm);
+      SessionSettingsBinding().dependencies();
     });
 
     tearDown(() {
@@ -166,6 +173,8 @@ void main() {
       expect(find.text('89,000 / 200,000'), findsOneWidget);
       expect(find.text('45%'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('Sonnet'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Sonnet'));
       await tester.pump();
 

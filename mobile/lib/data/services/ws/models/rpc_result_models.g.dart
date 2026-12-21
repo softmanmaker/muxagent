@@ -30,6 +30,7 @@ _$RpcResolvedSessionDtoImpl _$$RpcResolvedSessionDtoImplFromJson(
   cwd: _nullableString(json['cwd']),
   runtime: _nullableString(json['runtime']),
   status: _nullableString(json['status']),
+  createdAt: _nullableDateTime(json['createdAt']),
   updatedAt: _nullableDateTime(json['updatedAt']),
   configOptions: _nullableConfigOptionListFromJson(json['configOptions']),
 );
@@ -42,6 +43,8 @@ Map<String, dynamic> _$$RpcResolvedSessionDtoImplToJson(
   'cwd': instance.cwd,
   'runtime': instance.runtime,
   'status': instance.status,
+  if (instance.createdAt?.toIso8601String() case final value?)
+    'createdAt': value,
   'updatedAt': instance.updatedAt?.toIso8601String(),
   'configOptions': instance.configOptions?.map((e) => e.toJson()).toList(),
 };

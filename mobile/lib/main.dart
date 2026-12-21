@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'bindings/initial_binding.dart';
 import 'config/constant.dart';
@@ -13,6 +14,7 @@ import 'config/firebase.dart';
 import 'config/theme.dart';
 import 'data/repositories/event_repository.dart';
 import 'data/repositories/language_preference_repository.dart';
+import 'data/repositories/prompt_delivery_preference.dart';
 import 'data/services/pairing_deep_link_coordinator.dart';
 import 'data/services/ws/relay_ws_client.dart';
 import 'data/services/push/push_notification_service.dart';
@@ -37,6 +39,10 @@ Future<void> main() async {
   }
 
   // Eagerly register bindings so we can init the EventRepository.
+  Get.put(
+    PromptDeliveryPreference(await SharedPreferences.getInstance()),
+    permanent: true,
+  );
   InitialBinding().dependencies();
   final pairingDeepLinkCoordinator = Get.find<PairingDeepLinkCoordinator>();
   final initialLocale =

@@ -279,11 +279,27 @@ class EventRepository {
     _configRevisionBySession[sessionId] = _configRevision(sessionId) + 1;
   }
 
+  // Go zero time and Unix epoch are not real session timestamps.
+  DateTime? _sessionTime(DateTime? value) =>
+      value != null && value.millisecondsSinceEpoch > 0
+      ? value.toLocal()
+      : null;
+
   AgentSession _mergeSessionSnapshot(
     AgentSession? existing,
     AgentSession incoming,
     String eventMachineId,
   ) {
+    incoming.updatedAt =
+        _sessionTime(incoming.updatedAt) ??
+        existing?.updatedAt ??
+        _sessionTime(incoming.createdAt) ??
+        DateTime.now();
+    // Status-only events do not redefine the original creation date.
+    incoming.createdAt =
+        _sessionTime(incoming.createdAt) ??
+        existing?.createdAt ??
+        incoming.updatedAt;
     if (existing != null) {
       if (incoming.title.isEmpty) {
         incoming.title = existing.title;
@@ -658,6 +674,7 @@ class EventRepository {
             unawaited(SessionDatabase.insertSession(incoming));
           } else {
             final dbFields = <String, dynamic>{
+              'created_at': incoming.createdAt.toIso8601String(),
               'updated_at': incoming.updatedAt.toIso8601String(),
               'machine_id': incoming.machineId,
               'runtime': incoming.runtime,
@@ -814,8 +831,9 @@ class EventRepository {
       _held.remove(machineId)?.values ?? const <AgentEvent>[],
     );
     void check() {
-      if (!identical(_resyncFenceByMachine[machineId], fence))
+      if (!identical(_resyncFenceByMachine[machineId], fence)) {
         throw StateError('recovery superseded');
+      }
     }
 
     var highestSeqApplied = lastSeq;
@@ -845,8 +863,9 @@ class EventRepository {
       if (cursor == null) {
         final head = await _wsRepo.fetchReplayHead(machineId: machineId);
         check();
-        if (head.streamEpoch <= 0)
+        if (head.streamEpoch <= 0) {
           throw const FormatException('Invalid replay epoch');
+        }
         streamEpoch = head.streamEpoch;
         final targetSeq = _bootstrapObservedSeqByMachine[machineId] ?? 0;
         highestSeqAccountedFor = targetSeq;
@@ -875,8 +894,9 @@ class EventRepository {
         streamEpoch: streamEpoch,
         onPage: (page) {
           check();
-          if (page.streamEpoch != streamEpoch)
+          if (page.streamEpoch != streamEpoch) {
             throw const FormatException('replay stream changed');
+          }
           if (page.streamEpoch <= 0) {
             throw const FormatException('Invalid replay epoch');
           }
@@ -1036,8 +1056,9 @@ class EventRepository {
       if (event.seq <= 0 || event.seq <= nextHighest) {
         continue;
       }
-      if (event.machineId != machineId || event.seq != nextHighest + 1)
+      if (event.machineId != machineId || event.seq != nextHighest + 1) {
         throw const FormatException('non-contiguous event replay');
+      }
       _processEvent(event);
       if (event.seq > nextHighest) {
         nextHighest = event.seq;
@@ -1238,7 +1259,23 @@ class EventRepository {
         continue;
       }
 
-      final updatedAt = item.updatedAt ?? existing?.updatedAt ?? DateTime.now();
+      final createdAt = _sessionTime(item.createdAt);
+      final updatedAt =
+          _sessionTime(item.updatedAt) ??
+          existing?.updatedAt ??
+          createdAt ??
+          DateTime.now();
+      // Creation is immutable across turns. Even a catalog older than the
+      // latest live event can supply the authoritative creation timestamp.
+      if (existing != null &&
+          createdAt != null &&
+          !existing.createdAt.isAtSameMomentAs(createdAt)) {
+        await SessionDatabase.updateFields(existing.id, {
+          'created_at': createdAt.toIso8601String(),
+        });
+        existing.createdAt = createdAt;
+        changed = true;
+      }
       if (fromCatalog &&
           existing != null &&
           updatedAt.isBefore(existing.updatedAt)) {
@@ -1262,7 +1299,7 @@ class EventRepository {
           configSnapshot: hasSnapshot
               ? nextSnapshot
               : const SessionConfigSnapshot(),
-          createdAt: updatedAt,
+          createdAt: createdAt ?? updatedAt,
           updatedAt: updatedAt,
         );
         session.mode = session.configSnapshot.currentMode?.id;

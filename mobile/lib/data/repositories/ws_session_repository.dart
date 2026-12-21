@@ -485,6 +485,7 @@ class WsSessionRepository {
     required String sessionId,
     required List<PromptContentBlock> content,
     bool? interrupt,
+    bool answeringQuestion = false,
   }) async {
     final params = RpcSessionPromptParamsDto(
       sessionId: sessionId,
@@ -495,7 +496,10 @@ class WsSessionRepository {
       method: 'session.prompt',
       params: {
         ...params.toJson(),
-        if (interrupt != null) 'delivery': interrupt ? 'interrupt' : 'queue',
+        if (answeringQuestion)
+          'delivery': 'answer'
+        else if (interrupt != null)
+          'delivery': interrupt ? 'interrupt' : 'queue',
       },
       decode: RpcAcceptedResponseDto.fromJson,
     );

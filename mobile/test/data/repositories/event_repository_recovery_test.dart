@@ -668,6 +668,70 @@ void main() {
     );
 
     test(
+      'catalog supplies creation independently from newer live activity',
+      () async {
+        final created = DateTime(2026, 1, 7, 12);
+        final existing = repo.sessionById(sessionId)!;
+        existing.createdAt = DateTime.utc(1);
+        existing.updatedAt = DateTime(2026, 3, 2);
+        await SessionDatabase.insertSession(existing);
+        wsRepo.catalog = [
+          for (final id in [sessionId, 'imported'])
+            ResolvedSessionSnapshot(
+              sessionId: id,
+              title: 'Older title',
+              cwd: '/repo',
+              runtime: 'codex',
+              status: SessionStatus.idle,
+              createdAt: created.toUtc(),
+              updatedAt: DateTime(2026, 2, 1),
+            ),
+        ];
+        expect((await repo.syncSessionCatalog('machine-1')).changed, isTrue);
+        expect(existing.updatedAt, DateTime(2026, 3, 2));
+        expect(existing.title, isNot('Older title'));
+        for (final row in await SessionDatabase.loadAll()) {
+          expect(row.createdAt, created);
+        }
+        expect((await repo.syncSessionCatalog('machine-1')).changed, isFalse);
+      },
+    );
+
+    test(
+      'status events with zero time never replace session creation',
+      () async {
+        final original = repo.sessionById(sessionId)!.createdAt;
+        final updated = original.add(const Duration(hours: 1));
+        final changed = repo.sessionsChanged.first;
+        wsRepo.emitEvent(
+          WsEvent(
+            type: WsMessageType.event.value,
+            payload: {
+              'type': 'session.status',
+              'machineId': 'machine-1',
+              'sessionId': sessionId,
+              'seq': 7,
+              'at': updated.toIso8601String(),
+              'sessionStatus': {
+                'app': {
+                  'id': sessionId,
+                  'title': '',
+                  'status': 'running',
+                  'createdAt': '0001-01-01T00:00:00Z',
+                  'updatedAt': updated.toIso8601String(),
+                },
+              },
+            },
+          ),
+        );
+        await changed.timeout(const Duration(seconds: 2));
+        expect(repo.sessionById(sessionId)!.createdAt, original);
+        expect(repo.sessionById(sessionId)!.updatedAt, updated);
+        expect((await SessionDatabase.loadAll()).single.createdAt, original);
+      },
+    );
+
+    test(
       'first connection discovers history and reconnect preserves ownership',
       () async {
         wsRepo.catalog = [

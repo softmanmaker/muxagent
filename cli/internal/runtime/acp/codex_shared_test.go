@@ -40,13 +40,31 @@ func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 			return appwire.Event{}
 		}
 	}
-	send("thread/started", object{"thread": object{"id": "t", "cwd": "/work"}})
+	send("thread/started", object{"thread": object{"id": "t", "cwd": "/work", "createdAt": 1700000000}})
 	send("turn/started", object{"threadId": "t", "turn": object{"id": "one"}})
-	require.Equal(t, "/work", next(appwire.EventSessionStatus).SessionInfo.App.CWD)
+	status := next(appwire.EventSessionStatus).SessionInfo.App
+	require.Equal(t, "/work", status.CWD)
+	require.Equal(t, time.Unix(1700000000, 0).UTC(), status.CreatedAt)
+	send("item/started", object{"threadId": "t", "turnId": "one", "item": object{"id": "msg", "type": "userMessage", "content": []object{{"type": "text", "text": "desktop input"}}}})
 	send("item/completed", object{"threadId": "t", "turnId": "one", "item": object{"id": "msg", "type": "userMessage", "content": []object{{"type": "text", "text": "desktop input"}}}})
 	user := next(appwire.EventMessageDelta).MessagePart.App
 	require.True(t, user.FromDesktop)
 	require.Equal(t, "desktop input", user.Delta)
+	for _, item := range []object{
+		{"type": "steeringUserMessage", "id": "ack"},
+		{"type": "userMessage", "id": "echo", "clientId": "ack"},
+		{"type": "userMessage", "id": "repeat"},
+	} {
+		item["content"] = []object{{"type": "text", "text": "same text"}}
+		send("item/completed", object{"threadId": "t", "turnId": "one", "item": item})
+	}
+	for range 2 {
+		require.Equal(t, "same text", next(appwire.EventMessageDelta).MessagePart.App.Delta)
+	}
+	send("item/completed", object{"threadId": "t", "turnId": "one", "item": object{"id": "q", "type": "agentMessage", "questions": []object{{"title": "Pick", "options": []string{"A", "B"}}}}})
+	question := next(appwire.EventMessageDelta).MessagePart.App
+	require.Equal(t, "questions", question.PartType)
+	require.JSONEq(t, `[{"title":"Pick","options":["A","B"]}]`, question.Delta)
 	send("item/agentMessage/delta", object{"threadId": "t", "turnId": "one", "itemId": "m", "delta": "answer"})
 	require.Equal(t, "answer", next(appwire.EventMessageDelta).MessagePart.App.Delta)
 	done := make(chan error, 1)

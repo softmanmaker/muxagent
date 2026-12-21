@@ -11,6 +11,7 @@ void main() {
           'title': 'Create file',
           'cwd': '/workspace',
           'status': 'waiting_approval',
+          'createdAt': '2026-03-11T02:00:00.000Z',
           'updatedAt': '2026-03-14T02:00:00.000Z',
         },
       ],
@@ -23,6 +24,7 @@ void main() {
     expect(resolved.first.title, 'Create file');
     expect(resolved.first.cwd, '/workspace');
     expect(resolved.first.status.value, 'waiting_approval');
+    expect(resolved.first.createdAt, DateTime.utc(2026, 3, 11, 2));
     expect(
       resolved.first.updatedAt,
       DateTime.parse('2026-03-14T02:00:00.000Z'),

@@ -193,6 +193,12 @@ class RpcResolvedSessionDto with _$RpcResolvedSessionDto {
     @JsonKey(fromJson: _nullableString) String? cwd,
     @JsonKey(fromJson: _nullableString) String? runtime,
     @JsonKey(fromJson: _nullableString) String? status,
+    @JsonKey(
+      name: 'createdAt',
+      fromJson: _nullableDateTime,
+      includeIfNull: false,
+    )
+    DateTime? createdAt,
     @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
     DateTime? updatedAt,
     @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)

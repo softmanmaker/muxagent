@@ -117,8 +117,9 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
           old != next &&
           (_lastSwitch == null ||
               DateTime.now().difference(_lastSwitch!) >
-                  const Duration(seconds: 2)))
+                  const Duration(seconds: 2))) {
         _networkChanged();
+      }
     } catch (_) {
       /* Native callbacks and encrypted heartbeat remain available. */
     }
@@ -148,20 +149,30 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   void _restart(String id, {bool resetSession = true}) {
     if (isClosed ||
         _wsRepo.yielded(id) ||
-        !machines.any((m) => m.machineId == id))
+        !machines.any((m) => m.machineId == id)) {
       return;
+    }
     _checking.remove(id);
     _retries.remove(id)?.cancel();
     _recovery.supersede(id, resetSession: resetSession);
     if (_foreground) unawaited(_recover(id));
   }
 
+  void _cancelRetries() {
+    for (final timer in _retries.values) {
+      timer.cancel();
+    }
+    _retries.clear();
+  }
+
   void _retry(String id) {
     if (isClosed ||
         !_foreground ||
         _wsRepo.yielded(id) ||
-        _retries.containsKey(id))
+        _retries.containsKey(id) ||
+        !machines.any((m) => m.machineId == id)) {
       return;
+    }
     final n = _failures[id] ?? 0;
     _failures[id] = n + 1;
     final seconds = n >= 5 ? 30 : 1 << n;
@@ -331,9 +342,8 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     _loss?.cancel();
     _takeovers?.cancel();
     _gaps?.cancel();
-    for (final timer in _retries.values) {
-      timer.cancel();
-    }
+    _foreground = false;
+    _cancelRetries();
     WidgetsBinding.instance.removeObserver(this);
     _wsRepo.activeSessionIdsListenable.removeListener(_onConnectionsChanged);
     _machineStatusSub?.cancel();
@@ -362,10 +372,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
         state == AppLifecycleState.detached) {
       _foreground = false;
       _health?.cancel();
-      for (final timer in _retries.values) {
-        timer.cancel();
-      }
-      _retries.clear();
+      _cancelRetries();
       unawaited(_eventRepo.flushCursors());
     }
   }
@@ -446,6 +453,13 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   void _handleMachineCatalogChanged() {
+    final known = machines.map((machine) => machine.machineId).toSet();
+    for (final id in _failures.keys.toList()) {
+      if (!known.contains(id)) {
+        _retries.remove(id)?.cancel();
+        _failures.remove(id);
+      }
+    }
     _connectKnownMachines();
   }
 

@@ -130,3 +130,20 @@ func TestBridgeReadyOnInitializeResult(t *testing.T) {
 	}
 	require.NoError(t, b.upstream(nil, []byte(`{"method":"initialized","params":{}}`)))
 }
+
+func TestSteerMirroredOnlyAfterSuccess(t *testing.T) {
+	var input, gui bytes.Buffer
+	p := &peer{out: make(chan []byte, 4)}
+	b := bridge{prefix: "mux-", input: &input, desktop: &gui, peer: p}
+	for _, id := range []int{5, 6} {
+		require.NoError(t, b.upstream(nil, []byte(fmt.Sprintf(`{"method":"turn/steer","id":%d,"params":{"threadId":"s","input":[{"type":"text","text":"another message"}]}}`, id))))
+	}
+	require.Empty(t, p.out)
+	require.NoError(t, b.downstream([]byte(`{"id":5,"error":{"code":-1}}`)))
+	require.Empty(t, p.out)
+	require.NoError(t, b.downstream([]byte(`{"id":6,"result":{"turnId":"t"}}`)))
+	require.Len(t, p.out, 1)
+	require.Contains(t, string(<-p.out), "another message")
+	require.Empty(t, b.steers)
+	require.NotContains(t, gui.String(), "another message")
+}

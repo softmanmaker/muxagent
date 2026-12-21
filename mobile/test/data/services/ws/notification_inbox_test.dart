@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muxagent/data/services/push/notification_inbox.dart';
 import 'package:muxagent/domain/event.dart';
+import 'package:muxagent/domain/enums.dart';
+import 'package:muxagent/domain/approval.dart';
 
 void main() {
   final nonce = 'a' * 32;
@@ -31,6 +33,41 @@ void main() {
         receipts.add(id);
       },
     );
+  });
+  test('a verification alerts once and desktop resolution dismisses it', () {
+    final actions = <String>[];
+    inbox.onVerification = (e) => actions.add(e.approval!.id);
+    inbox.onResolved = (machine, id) => actions.add('cancel:$id');
+    final approval = ApprovalRequest(
+      id: 'verify',
+      sessionId: 'chat',
+      title: 'Verify',
+      kind: 'deviceVerification',
+      options: [],
+      createdAt: DateTime.now(),
+    );
+    final request = AgentEvent(
+      machineId: 'pc',
+      sessionId: 'chat',
+      type: EventType.approvalRequested,
+      approval: approval,
+      at: DateTime.now(),
+      notificationId: event.notificationId,
+      notificationRef: event.notificationRef,
+    );
+    inbox.applied(request);
+    inbox.applied(request);
+    inbox.applied(
+      AgentEvent(
+        machineId: 'pc',
+        sessionId: 'chat',
+        type: EventType.approvalReplied,
+        approval: approval,
+        at: DateTime.now(),
+      ),
+    );
+    expect(actions, ['verify', 'cancel:verify']);
+    expect(inbox.lookup('pc', event.notificationRef!)?.approvalId, 'verify');
   });
   testWidgets('push arrives first, live event cancels recovery', (
     tester,

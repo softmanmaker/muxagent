@@ -15,8 +15,6 @@ class ChatInputBar extends StatelessWidget {
   final SessionStatus sessionStatus;
   final bool composerEnabled;
   final bool canCancel;
-  final bool interrupt;
-  final ValueChanged<bool>? onInterruptChanged;
   final VoidCallback onSend;
   final VoidCallback onCancel;
   final VoidCallback onAttach;
@@ -34,8 +32,6 @@ class ChatInputBar extends StatelessWidget {
     required this.sessionStatus,
     this.composerEnabled = true,
     this.canCancel = true,
-    this.interrupt = false,
-    this.onInterruptChanged,
     required this.onSend,
     required this.onCancel,
     required this.onAttach,
@@ -62,23 +58,6 @@ class ChatInputBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_isRunning && onInterruptChanged != null)
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  ChoiceChip(
-                    label: Text(Tx.chatQueue.tr),
-                    selected: !interrupt,
-                    onSelected: (_) => onInterruptChanged!(false),
-                  ),
-                  const SizedBox(width: 8),
-                  ChoiceChip(
-                    label: Text(Tx.chatInterrupt.tr),
-                    selected: interrupt,
-                    onSelected: (_) => onInterruptChanged!(true),
-                  ),
-                ],
-              ),
             if (imagePreviews.isNotEmpty) _buildPreviewStrip(),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),

@@ -195,8 +195,15 @@ func (c *Codex) listen() {
 
 type threadData struct {
 	ID, CWD, Preview, Name, Model, ReasoningEffort, HistoryMode string
-	UpdatedAt                                                   int64
+	CreatedAt, UpdatedAt                                        int64
 	Turns                                                       []nativeTurn
+}
+
+func (t threadData) creationTime() time.Time {
+	if t.CreatedAt <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(t.CreatedAt, 0).UTC()
 }
 
 type threadResult struct {
@@ -359,10 +366,10 @@ func (c *Codex) ListSessions(ctx context.Context, cwd string) ([]domain.SessionS
 		for _, t := range page.Data {
 			if c.shared {
 				c.mu.Lock()
-				c.desktopMeta[t.ID] = threadData{CWD: t.CWD, Name: first(t.Name, t.Preview)}
+				c.desktopMeta[t.ID] = threadData{CreatedAt: t.CreatedAt, CWD: t.CWD, Name: first(t.Name, t.Preview)}
 				c.mu.Unlock()
 			}
-			result = append(result, domain.SessionSummary{SessionID: t.ID, Title: first(t.Name, t.Preview), CWD: t.CWD, Runtime: "codex", UpdatedAt: time.Unix(t.UpdatedAt, 0).UTC()})
+			result = append(result, domain.SessionSummary{SessionID: t.ID, Title: first(t.Name, t.Preview), CWD: t.CWD, Runtime: "codex", CreatedAt: t.creationTime(), UpdatedAt: time.Unix(t.UpdatedAt, 0).UTC()})
 		}
 		if page.NextCursor == "" || params["cursor"] == page.NextCursor {
 			break

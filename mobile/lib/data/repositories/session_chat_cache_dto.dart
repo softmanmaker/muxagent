@@ -388,6 +388,7 @@ Map<String, dynamic> _serializeApproval(ApprovalRequest approval) {
     if (approval.runtime != null) 'runtime': approval.runtime,
     'title': approval.title,
     if (approval.kind != null) 'kind': approval.kind,
+    if (approval.interaction != null) 'interaction': approval.interaction,
     if (approval.bodyText != null) 'bodyText': approval.bodyText,
     if (approval.command != null)
       'command': {
@@ -728,6 +729,7 @@ ApprovalRequest? _deserializeApproval(
 
   final commandRaw = json['command'];
   return ApprovalRequest(
+    interaction: (json['interaction'] as Map?)?.cast<String, dynamic>(),
     id: id,
     sessionId: sessionId,
     toolCallId: json['toolCallId'] as String?,

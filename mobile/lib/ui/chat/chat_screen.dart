@@ -16,6 +16,7 @@ import 'chat_viewmodel.dart';
 import 'notification_focus.dart';
 import 'widgets/chat_input_bar.dart';
 import 'widgets/chat_message_bubble.dart';
+import 'widgets/codex_interaction_card.dart';
 import 'widgets/file_picker_panel.dart';
 import 'widgets/permission_card.dart';
 import 'widgets/plan_approval_card.dart';
@@ -93,6 +94,14 @@ class ChatScreen extends GetView<ChatViewModel> {
                     }
 
                     final allMessages = controller.messages;
+                    final answers = <String, String>{
+                      for (final message in allMessages)
+                        if (message.role == MessageRole.user)
+                          for (final part in message.parts)
+                            for (final reply in questionReplies(part.text))
+                              reply['questionItemId'] as String:
+                                  reply['answer'] as String,
+                    };
                     final pendingApprovals = controller.approvals.values
                         .toList();
 
@@ -176,6 +185,7 @@ class ChatScreen extends GetView<ChatViewModel> {
                         msg,
                         pendingApprovals,
                         renderedApprovalIds,
+                        answers: answers,
                         approvalFocus: focusApproval ? focus : null,
                         isStreaming: isLast && isRunning,
                         foldEditDiffs:
@@ -216,23 +226,7 @@ class ChatScreen extends GetView<ChatViewModel> {
                     for (final approval in unlinkedApprovals) {
                       final card = Padding(
                         padding: const EdgeInsets.only(bottom: 16),
-                        child: approval.kind == 'switch_mode'
-                            ? PlanApprovalCard(
-                                approval: approval,
-                                enabled: controller.canReplyApprovals,
-                                onReply: (optionId) => controller.replyApproval(
-                                  approval.id,
-                                  optionId,
-                                ),
-                              )
-                            : PermissionCard(
-                                approval: approval,
-                                enabled: controller.canReplyApprovals,
-                                onReply: (optionId) => controller.replyApproval(
-                                  approval.id,
-                                  optionId,
-                                ),
-                              ),
+                        child: _approvalCard(approval),
                       );
                       if (approval.id == approvalId) {
                         targetRow = messageWidgets.length;
@@ -337,8 +331,6 @@ class ChatScreen extends GetView<ChatViewModel> {
                 sessionStatus: controller.sessionStatus.value,
                 composerEnabled: controller.canPrompt,
                 canCancel: controller.canCancelRun,
-                interrupt: controller.interruptOnSend.value,
-                onInterruptChanged: controller.setInterruptOnSend,
                 onSend: () =>
                     controller.sendMessage(controller.inputController.text),
                 onCancel: controller.cancelSession,
@@ -785,10 +777,33 @@ class ChatScreen extends GetView<ChatViewModel> {
     }
   }
 
+  Widget _approvalCard(ApprovalRequest approval) {
+    final enabled = controller.canReplyApprovals;
+    Future<bool> reply(String option) =>
+        controller.replyApproval(approval.id, option);
+    if (approval.kind == 'switch_mode') {
+      return PlanApprovalCard(
+        approval: approval,
+        enabled: enabled,
+        onReply: reply,
+      );
+    }
+    if (approval.interaction != null) {
+      return CodexInteractionCard(
+        key: ValueKey('approval-${approval.sessionId}-${approval.id}'),
+        approval: approval,
+        enabled: enabled,
+        submit: reply,
+      );
+    }
+    return PermissionCard(approval: approval, enabled: enabled, onReply: reply);
+  }
+
   Widget _buildMessageItem(
     Message message,
     List<ApprovalRequest> pendingApprovals,
     Set<String> renderedApprovalIds, {
+    required Map<String, String> answers,
     NotificationFocus? approvalFocus,
     bool isStreaming = false,
     bool foldEditDiffs = false,
@@ -800,6 +815,14 @@ class ChatScreen extends GetView<ChatViewModel> {
     if (isUser) {
       final contentParts = message.parts
           .where((p) => p.type == PartType.text || p.type == PartType.media)
+          .map((part) {
+            final replies = questionReplies(part.text);
+            if (replies.isEmpty) return part;
+            return MessagePart(
+              type: PartType.text,
+              text: replies.map((r) => r['answer']).join('\n'),
+            );
+          })
           .toList();
       if (contentParts.isNotEmpty) {
         widgets.add(
@@ -882,19 +905,7 @@ class ChatScreen extends GetView<ChatViewModel> {
         final first = renderedApprovalIds.add(linkedApproval.id);
         final card = Padding(
           padding: const EdgeInsets.only(bottom: 16),
-          child: linkedApproval.kind == 'switch_mode'
-              ? PlanApprovalCard(
-                  approval: linkedApproval,
-                  enabled: controller.canReplyApprovals,
-                  onReply: (optionId) =>
-                      controller.replyApproval(linkedApproval.id, optionId),
-                )
-              : PermissionCard(
-                  approval: linkedApproval,
-                  enabled: controller.canReplyApprovals,
-                  onReply: (optionId) =>
-                      controller.replyApproval(linkedApproval.id, optionId),
-                ),
+          child: _approvalCard(linkedApproval),
         );
         widgets.add(
           first && approvalFocus?.target.approvalId == linkedApproval.id
@@ -921,6 +932,19 @@ class ChatScreen extends GetView<ChatViewModel> {
     for (final part in message.parts) {
       partsRemaining--;
       switch (part.type) {
+        case PartType.questions:
+          flushToolGroup();
+          flushReasoning();
+          widgets.add(
+            CodexInteractionCard(
+              key: ValueKey('questions-${message.id}'),
+              itemId: message.id,
+              questionJson: part.text,
+              replies: answers,
+              submit: controller.answerQuestions,
+              enabled: controller.canReplyApprovals,
+            ),
+          );
         case PartType.reasoning:
           flushToolGroup();
           if (part.text != null && part.text!.isNotEmpty) {

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:muxagent/data/repositories/prompt_delivery_preference.dart';
 import 'package:muxagent/data/repositories/event_repository.dart';
 import 'package:muxagent/data/repositories/reconnect_recovery_coordinator.dart';
 import 'package:muxagent/data/repositories/session_chat_cache_repository.dart';
@@ -85,8 +87,12 @@ void main() {
     late FakePairedMachineRepository machineRepo;
     late MainShellViewModel shell;
     late SettingsTabViewModel settings;
+    late int calls;
 
-    setUp(() {
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      Get.put(PromptDeliveryPreference(await SharedPreferences.getInstance()));
+      calls = 0;
       registerTestTranslations();
       final machine = _buildMachine('machine-1');
       machineRepo = FakePairedMachineRepository([machine]);
@@ -108,7 +114,16 @@ void main() {
         machineRepo: machineRepo,
         wsRepo: wsRepo,
         connectMachine: (_) async {
-          throw UnimplementedError();
+          calls++;
+          return ReconnectRecoveryResult(
+            machineId: 'machine-1',
+            transcript: TranscriptRecoveryState.complete,
+            metadata: MetadataRecoveryState.complete,
+            sessionReady: true,
+            statusesOk: true,
+            knownSessionsOk: true,
+            approvalsOk: true,
+          );
         },
         pairingLinkParser: const AuthRequestPairingLinkParser(),
       );
@@ -117,6 +132,7 @@ void main() {
     });
 
     tearDown(() {
+      Get.delete<PromptDeliveryPreference>(force: true);
       Get.delete<SettingsTabViewModel>(force: true);
       Get.delete<MainShellViewModel>(force: true);
       eventRepo.dispose();
@@ -141,6 +157,43 @@ void main() {
       expect(find.text('online'), findsOneWidget);
       expect(find.text('offline'), findsNothing);
       expect(find.text('Tap to reconnect'), findsNothing);
+    });
+
+    testWidgets(
+      'online device ignores taps but long press explicitly reconnects',
+      (tester) async {
+        wsRepo.setActiveSessionIds({'machine-1'});
+        await tester.pumpWidget(
+          localizedTestApp(child: const Scaffold(body: SettingsTab())),
+        );
+        final device = find.text('host-machine-1');
+        await tester.tap(device);
+        await tester.pump();
+        expect(calls, 0);
+        await tester.longPress(device);
+        await tester.pump();
+        expect(calls, 1);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets('delivery preference is shared and survives reopening', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        localizedTestApp(child: const Scaffold(body: SettingsTab())),
+      );
+      final pref = Get.find<PromptDeliveryPreference>();
+      expect(pref.interrupt.value, isFalse);
+      await tester.tap(find.text('Interrupt and send'));
+      await tester.pump();
+      expect(pref.interrupt.value, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(PromptDeliveryPreference(prefs).interrupt.value, isTrue);
+      await tester.tap(find.text('Send after this run'));
+      await tester.pump();
+      expect(PromptDeliveryPreference(prefs).interrupt.value, isFalse);
     });
 
     testWidgets('renders language row in configuration section', (

@@ -247,6 +247,9 @@ const _enUS = <String, String>{
   Tx.chatForceRefresh: 'Force refresh history',
   Tx.chatForceRefreshHint:
       'Reload the entire conversation from the computer to repair missing messages.',
+  Tx.verificationNeeded: 'Verify your identity on your computer',
+  Tx.desktopRequired: 'Complete this request on your computer',
+  Tx.sendingDuringRun: 'Sending during a run',
   Tx.chatQueue: 'Send after this run',
   Tx.chatInterrupt: 'Interrupt and send',
   Tx.chatWriterBusy:
@@ -541,6 +544,9 @@ const _zhCN = <String, String>{
   Tx.chatRefresh: '刷新会话',
   Tx.chatForceRefresh: '强制刷新会话',
   Tx.chatForceRefreshHint: '从电脑重新获取整个会话，修复本地缺失的消息。',
+  Tx.verificationNeeded: '请在电脑上完成身份验证',
+  Tx.desktopRequired: '请在电脑上完成此请求',
+  Tx.sendingDuringRun: '任务运行时发送消息',
   Tx.chatQueue: '等本轮结束再发',
   Tx.chatInterrupt: '立即打断并发送',
   Tx.chatWriterBusy: '消息未发送。另一个 Codex 实例仍占用此会话，请在那边释放后重试。',
@@ -837,6 +843,9 @@ const _jaJP = <String, String>{
   Tx.chatRefresh: '会話を更新',
   Tx.chatForceRefresh: '履歴を強制更新',
   Tx.chatForceRefreshHint: 'パソコンから会話全体を再取得し、欠けたメッセージを復元します。',
+  Tx.verificationNeeded: 'パソコンで本人確認を完了してください',
+  Tx.desktopRequired: 'パソコンで操作を完了してください',
+  Tx.sendingDuringRun: '実行中のメッセージ送信',
   Tx.chatQueue: '終了後に送信',
   Tx.chatInterrupt: '中断して送信',
   Tx.chatWriterBusy: '他の Codex がこの会話を使用中です。解放して再送してください。',
@@ -1131,6 +1140,9 @@ const _koKR = <String, String>{
   Tx.chatRefresh: '대화 새로고침',
   Tx.chatForceRefresh: '기록 강제 새로고침',
   Tx.chatForceRefreshHint: '컴퓨터에서 전체 대화를 다시 불러와 누락된 메시지를 복구합니다.',
+  Tx.verificationNeeded: '컴퓨터에서 본인 인증을 완료하세요',
+  Tx.desktopRequired: '컴퓨터에서 요청을 완료하세요',
+  Tx.sendingDuringRun: '실행 중 메시지 전송',
   Tx.chatQueue: '완료 후 보내기',
   Tx.chatInterrupt: '중단하고 보내기',
   Tx.chatWriterBusy: '다른 Codex에서 대화를 사용 중입니다. 해제한 후 다시 보내세요.',
@@ -1448,6 +1460,9 @@ const _esES = <String, String>{
   Tx.chatForceRefresh: 'Forzar actualización',
   Tx.chatForceRefreshHint:
       'Vuelve a cargar toda la conversación desde el equipo para recuperar mensajes.',
+  Tx.verificationNeeded: 'Verifica tu identidad en tu ordenador',
+  Tx.desktopRequired: 'Completa la solicitud en tu ordenador',
+  Tx.sendingDuringRun: 'Envío durante una tarea',
   Tx.chatQueue: 'Enviar al terminar',
   Tx.chatInterrupt: 'Interrumpir y enviar',
   Tx.chatWriterBusy:
@@ -1777,6 +1792,9 @@ const _frFR = <String, String>{
   Tx.chatForceRefresh: 'Forcer la mise à jour',
   Tx.chatForceRefreshHint:
       'Recharger toute la conversation depuis l’ordinateur pour récupérer les messages manquants.',
+  Tx.verificationNeeded: 'Vérifiez votre identité sur votre ordinateur',
+  Tx.desktopRequired: 'Terminez sur votre ordinateur',
+  Tx.sendingDuringRun: 'Envoi pendant une tâche',
   Tx.chatQueue: 'Envoyer à la fin',
   Tx.chatInterrupt: 'Interrompre et envoyer',
   Tx.chatWriterBusy:
@@ -2104,6 +2122,9 @@ const _deDE = <String, String>{
   Tx.chatForceRefresh: 'Aktualisierung erzwingen',
   Tx.chatForceRefreshHint:
       'Den gesamten Chat vom Computer neu laden, um fehlende Nachrichten wiederherzustellen.',
+  Tx.verificationNeeded: 'Identität am Computer bestätigen',
+  Tx.desktopRequired: 'Am Computer abschließen',
+  Tx.sendingDuringRun: 'Senden während einer Aufgabe',
   Tx.chatQueue: 'Nach Abschluss senden',
   Tx.chatInterrupt: 'Unterbrechen und senden',
   Tx.chatWriterBusy:
@@ -2427,6 +2448,9 @@ const _ptBR = <String, String>{
   Tx.chatForceRefresh: 'Forçar atualização',
   Tx.chatForceRefreshHint:
       'Recarregue toda a conversa do computador para recuperar mensagens ausentes.',
+  Tx.verificationNeeded: 'Confirme sua identidade no computador',
+  Tx.desktopRequired: 'Conclua no computador',
+  Tx.sendingDuringRun: 'Envio durante uma tarefa',
   Tx.chatQueue: 'Enviar ao terminar',
   Tx.chatInterrupt: 'Interromper e enviar',
   Tx.chatWriterBusy:

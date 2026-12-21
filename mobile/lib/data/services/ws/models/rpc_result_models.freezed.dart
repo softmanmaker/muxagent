@@ -611,6 +611,8 @@ mixin _$RpcResolvedSessionDto {
   String? get runtime => throw _privateConstructorUsedError;
   @JsonKey(fromJson: _nullableString)
   String? get status => throw _privateConstructorUsedError;
+  @JsonKey(name: 'createdAt', fromJson: _nullableDateTime, includeIfNull: false)
+  DateTime? get createdAt => throw _privateConstructorUsedError;
   @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
   DateTime? get updatedAt => throw _privateConstructorUsedError;
   @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)
@@ -640,6 +642,12 @@ abstract class $RpcResolvedSessionDtoCopyWith<$Res> {
     @JsonKey(fromJson: _nullableString) String? cwd,
     @JsonKey(fromJson: _nullableString) String? runtime,
     @JsonKey(fromJson: _nullableString) String? status,
+    @JsonKey(
+      name: 'createdAt',
+      fromJson: _nullableDateTime,
+      includeIfNull: false,
+    )
+    DateTime? createdAt,
     @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
     DateTime? updatedAt,
     @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)
@@ -670,6 +678,7 @@ class _$RpcResolvedSessionDtoCopyWithImpl<
     Object? cwd = freezed,
     Object? runtime = freezed,
     Object? status = freezed,
+    Object? createdAt = freezed,
     Object? updatedAt = freezed,
     Object? configOptions = freezed,
   }) {
@@ -695,6 +704,10 @@ class _$RpcResolvedSessionDtoCopyWithImpl<
                 ? _value.status
                 : status // ignore: cast_nullable_to_non_nullable
                       as String?,
+            createdAt: freezed == createdAt
+                ? _value.createdAt
+                : createdAt // ignore: cast_nullable_to_non_nullable
+                      as DateTime?,
             updatedAt: freezed == updatedAt
                 ? _value.updatedAt
                 : updatedAt // ignore: cast_nullable_to_non_nullable
@@ -724,6 +737,12 @@ abstract class _$$RpcResolvedSessionDtoImplCopyWith<$Res>
     @JsonKey(fromJson: _nullableString) String? cwd,
     @JsonKey(fromJson: _nullableString) String? runtime,
     @JsonKey(fromJson: _nullableString) String? status,
+    @JsonKey(
+      name: 'createdAt',
+      fromJson: _nullableDateTime,
+      includeIfNull: false,
+    )
+    DateTime? createdAt,
     @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
     DateTime? updatedAt,
     @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)
@@ -751,6 +770,7 @@ class __$$RpcResolvedSessionDtoImplCopyWithImpl<$Res>
     Object? cwd = freezed,
     Object? runtime = freezed,
     Object? status = freezed,
+    Object? createdAt = freezed,
     Object? updatedAt = freezed,
     Object? configOptions = freezed,
   }) {
@@ -776,6 +796,10 @@ class __$$RpcResolvedSessionDtoImplCopyWithImpl<$Res>
             ? _value.status
             : status // ignore: cast_nullable_to_non_nullable
                   as String?,
+        createdAt: freezed == createdAt
+            ? _value.createdAt
+            : createdAt // ignore: cast_nullable_to_non_nullable
+                  as DateTime?,
         updatedAt: freezed == updatedAt
             ? _value.updatedAt
             : updatedAt // ignore: cast_nullable_to_non_nullable
@@ -799,6 +823,12 @@ class _$RpcResolvedSessionDtoImpl implements _RpcResolvedSessionDto {
     @JsonKey(fromJson: _nullableString) this.cwd,
     @JsonKey(fromJson: _nullableString) this.runtime,
     @JsonKey(fromJson: _nullableString) this.status,
+    @JsonKey(
+      name: 'createdAt',
+      fromJson: _nullableDateTime,
+      includeIfNull: false,
+    )
+    this.createdAt,
     @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime) this.updatedAt,
     @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)
     final List<AcpSessionConfigOptionDto>? configOptions,
@@ -823,6 +853,9 @@ class _$RpcResolvedSessionDtoImpl implements _RpcResolvedSessionDto {
   @JsonKey(fromJson: _nullableString)
   final String? status;
   @override
+  @JsonKey(name: 'createdAt', fromJson: _nullableDateTime, includeIfNull: false)
+  final DateTime? createdAt;
+  @override
   @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
   final DateTime? updatedAt;
   final List<AcpSessionConfigOptionDto>? _configOptions;
@@ -838,7 +871,7 @@ class _$RpcResolvedSessionDtoImpl implements _RpcResolvedSessionDto {
 
   @override
   String toString() {
-    return 'RpcResolvedSessionDto(sessionId: $sessionId, title: $title, cwd: $cwd, runtime: $runtime, status: $status, updatedAt: $updatedAt, configOptions: $configOptions)';
+    return 'RpcResolvedSessionDto(sessionId: $sessionId, title: $title, cwd: $cwd, runtime: $runtime, status: $status, createdAt: $createdAt, updatedAt: $updatedAt, configOptions: $configOptions)';
   }
 
   @override
@@ -852,6 +885,8 @@ class _$RpcResolvedSessionDtoImpl implements _RpcResolvedSessionDto {
             (identical(other.cwd, cwd) || other.cwd == cwd) &&
             (identical(other.runtime, runtime) || other.runtime == runtime) &&
             (identical(other.status, status) || other.status == status) &&
+            (identical(other.createdAt, createdAt) ||
+                other.createdAt == createdAt) &&
             (identical(other.updatedAt, updatedAt) ||
                 other.updatedAt == updatedAt) &&
             const DeepCollectionEquality().equals(
@@ -869,6 +904,7 @@ class _$RpcResolvedSessionDtoImpl implements _RpcResolvedSessionDto {
     cwd,
     runtime,
     status,
+    createdAt,
     updatedAt,
     const DeepCollectionEquality().hash(_configOptions),
   );
@@ -899,6 +935,12 @@ abstract class _RpcResolvedSessionDto implements RpcResolvedSessionDto {
     @JsonKey(fromJson: _nullableString) final String? cwd,
     @JsonKey(fromJson: _nullableString) final String? runtime,
     @JsonKey(fromJson: _nullableString) final String? status,
+    @JsonKey(
+      name: 'createdAt',
+      fromJson: _nullableDateTime,
+      includeIfNull: false,
+    )
+    final DateTime? createdAt,
     @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
     final DateTime? updatedAt,
     @JsonKey(name: 'configOptions', fromJson: _nullableConfigOptionListFromJson)
@@ -923,6 +965,9 @@ abstract class _RpcResolvedSessionDto implements RpcResolvedSessionDto {
   @override
   @JsonKey(fromJson: _nullableString)
   String? get status;
+  @override
+  @JsonKey(name: 'createdAt', fromJson: _nullableDateTime, includeIfNull: false)
+  DateTime? get createdAt;
   @override
   @JsonKey(name: 'updatedAt', fromJson: _nullableDateTime)
   DateTime? get updatedAt;

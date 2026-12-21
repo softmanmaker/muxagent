@@ -848,7 +848,7 @@ func parseEncryptedNotification(raw []byte) (EventHint, bool) {
 		return EventHint{}, false
 	}
 	switch frame.Event {
-	case "", "approval.requested", "run.failed", "run.finished": // older clients omit the category
+	case "", "approval.requested", "verification.requested", "run.failed", "run.finished": // older clients omit the category
 	default:
 		return EventHint{}, false
 	}

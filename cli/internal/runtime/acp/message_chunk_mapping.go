@@ -14,6 +14,14 @@ func messagePartEvent(
 	update *acpprotocol.ContentChunk,
 	app appwire.MessagePartEventApp,
 ) appwire.Event {
+	if update != nil && update.SessionUpdate == "" {
+		update.SessionUpdate = "agent_message_chunk"
+		if app.Role == appwire.MessageRoleUser {
+			update.SessionUpdate = "user_message_chunk"
+		} else if eventType == appwire.EventReasoning {
+			update.SessionUpdate = "agent_thought_chunk"
+		}
+	}
 	return appwire.Event{
 		Type:      eventType,
 		SessionID: sessionID,
