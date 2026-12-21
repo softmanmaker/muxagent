@@ -585,6 +585,18 @@ void main() {
           ChatViewModel.shouldReplaceOptimisticUserMessage(
             hasOptimisticUserMessage: true,
             part: MessagePartEvent(
+              partId: 'desktop-part',
+              messageId: 'desktop-message',
+              role: MessageRole.user,
+              fromDesktop: true,
+            ),
+          ),
+          isFalse,
+        );
+        expect(
+          ChatViewModel.shouldReplaceOptimisticUserMessage(
+            hasOptimisticUserMessage: true,
+            part: MessagePartEvent(
               partId: 'user-part-1',
               messageId: 'user-1',
               role: MessageRole.user,

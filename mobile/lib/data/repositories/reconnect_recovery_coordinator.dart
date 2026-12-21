@@ -223,10 +223,10 @@ class ReconnectRecoveryCoordinator {
       final resync = transcriptMode == TranscriptRecoveryMode.metadataOnly
           ? null
           : await _eventRepo.resync(machineId);
-      // Keep metadata/session-status repair ordered so resolve-based metadata
+      // Keep metadata/session-status repair ordered so catalog metadata
       // refresh runs before status repair and pending-approval hydration.
       check();
-      final knownSessions = await _eventRepo.syncKnownSessions(machineId);
+      final knownSessions = await _eventRepo.syncSessionCatalog(machineId);
       check();
       final statuses = await _eventRepo.reconcileSessionStatus(machineId);
       check();

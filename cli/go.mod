@@ -74,6 +74,7 @@ require (
 	charm.land/bubbletea/v2 v2.0.0
 	charm.land/glamour/v2 v2.0.0
 	charm.land/lipgloss/v2 v2.0.2
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/charmbracelet/x/ansi v0.11.6
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/spf13/cobra v1.10.2

@@ -195,12 +195,22 @@ func (r *scopedLoadRuntime) PendingApprovals() []domain.ApprovalRequest {
 	return nil
 }
 
+type streamRecorder struct {
+	*httptest.ResponseRecorder
+	flushed chan int
+}
+
+func (r *streamRecorder) Flush() {
+	r.ResponseRecorder.Flush()
+	r.flushed <- r.Body.Len()
+}
+
 func TestHandleAgentChatEventsFlushesHeadersBeforeEvents(t *testing.T) {
 	d := &Daemon{localEvents: newLocalEventBroker(agentchat.NewEventBuffer(8))}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req := httptest.NewRequest(http.MethodGet, "/agentchat/events", nil).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	rec := &streamRecorder{httptest.NewRecorder(), make(chan int, 2)}
 	done := make(chan struct{})
 
 	go func() {
@@ -208,14 +218,13 @@ func TestHandleAgentChatEventsFlushesHeadersBeforeEvents(t *testing.T) {
 		d.handleAgentChatEvents(rec, req)
 	}()
 
-	deadline := time.After(2 * time.Second)
-	for !rec.Flushed {
-		select {
-		case <-deadline:
-			t.Fatal("timed out waiting for event stream headers to flush")
-		default:
-			time.Sleep(10 * time.Millisecond)
+	select {
+	case size := <-rec.flushed:
+		if size != 0 {
+			t.Fatal("expected headers before first event")
 		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("headers did not flush")
 	}
 	cancel()
 	select {
@@ -237,21 +246,28 @@ func TestHandleAgentChatEventsSendsReplayEnvelope(t *testing.T) {
 		"/agentchat/events?streamEpoch="+strconv.FormatUint(buf.StreamEpoch(), 10),
 		nil,
 	).WithContext(ctx)
-	rec := httptest.NewRecorder()
+	rec := &streamRecorder{httptest.NewRecorder(), make(chan int, 2)}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		d.handleAgentChatEvents(rec, req)
 	}()
 
-	deadline := time.After(2 * time.Second)
-	for rec.Body.Len() == 0 {
-		select {
-		case <-deadline:
-			t.Fatal("timed out waiting for replay envelope")
-		default:
-			time.Sleep(10 * time.Millisecond)
+	select {
+	case size := <-rec.flushed:
+		if size != 0 {
+			t.Fatal("expected headers before first event")
 		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("headers did not flush")
+	}
+	select {
+	case size := <-rec.flushed:
+		if size == 0 {
+			t.Fatal("empty replay envelope")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("replay did not flush")
 	}
 	cancel()
 	<-done

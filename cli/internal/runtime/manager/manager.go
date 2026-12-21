@@ -17,6 +17,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/acpprotocol"
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/codexbin"
+	"github.com/LaLanMo/muxagent/cli/internal/codexbridge"
 	"github.com/LaLanMo/muxagent/cli/internal/codexsession"
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
@@ -550,6 +551,10 @@ func (m *Manager) Prompt(
 		return stopReason, usage, nil
 	}
 
+	// A disconnected desktop may already have accepted the turn. Never resend it.
+	if native, ok := client.(*acp.Codex); ok && native.Shared() && shouldRetryRuntimeCall(client, err) {
+		return "", nil, err
+	}
 	if shouldRetryRuntimeCall(client, err) {
 		snapshot, hasSnapshot := m.sessionSnapshot(rid, sessionID)
 		m.retireRuntimeClient(rid, client)
@@ -698,6 +703,9 @@ func (m *Manager) ensureRuntime(ctx context.Context, runtimeID string, startupCW
 			_ = rt.client.Stop()
 			rt.client = nil
 		}
+	}
+	if rid == config.RuntimeCodex {
+		m.attachDesktop(ctx, rt)
 	}
 	if rt.client != nil {
 		return rt.client, rid, nil
@@ -888,6 +896,9 @@ func (m *Manager) forwardEvents(events <-chan appwire.Event) {
 		case ev, ok := <-events:
 			if !ok {
 				return
+			}
+			if ev.SessionInfo != nil && ev.SessionInfo.App.Runtime == "codex" && ev.SessionID != "" {
+				m.setSessionRuntime(ev.SessionID, config.RuntimeCodex)
 			}
 			m.captureSessionSnapshotFromEvent(ev)
 			select {
@@ -1960,4 +1971,87 @@ func (m *Manager) ModelOptions(ctx context.Context, id string, force bool) ([]ac
 		}
 	}
 	return options, nil
+}
+
+func (m *Manager) WaitDesktop(ctx context.Context, id string, interrupt bool) error {
+	if m.resolveRuntimeID(id, "") != config.RuntimeCodex {
+		return nil
+	}
+	client, _, err := m.runtimeForSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	if native, ok := client.(*acp.Codex); ok && native.Shared() {
+		return native.WaitDesktop(ctx, id, interrupt)
+	}
+	return nil
+}
+
+// WatchDesktop handles a GUI launched after the phone has already connected.
+// A poll never launches a standalone runtime or interrupts an active turn.
+func (m *Manager) WatchDesktop(ctx context.Context) {
+	m.mu.RLock()
+	rt := m.runtimes[config.RuntimeCodex]
+	m.mu.RUnlock()
+	if rt == nil || config.IsRuntimeCommandOverridden(config.RuntimeCodex) {
+		return
+	}
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		if rt.mu.TryLock() {
+			select {
+			case <-m.done:
+				rt.mu.Unlock()
+				return
+			default:
+			}
+			if rt.client != nil && !runtimeClientAlive(rt.client) {
+				rt.client.Stop()
+				rt.client = nil
+			}
+			m.attachDesktop(ctx, rt)
+			rt.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-m.done:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Caller holds rt.mu.
+func (m *Manager) attachDesktop(ctx context.Context, rt *managedRuntime) {
+	const rid = config.RuntimeCodex
+	if config.IsRuntimeCommandOverridden(rid) {
+		return
+	}
+	current, _ := rt.client.(*acp.Codex)
+	if rt.client != nil && (current == nil || !current.CanAttach()) {
+		return
+	}
+	conn, err := codexbridge.Dial(ctx)
+	if err != nil {
+		return
+	}
+	shared := acp.NewCodex(acp.Config{RuntimeID: string(rid), Env: rt.settings.Env}, func(id string) []acpprotocol.SessionConfigOption {
+		snap, _ := m.sessionSnapshot(rid, id)
+		return snap.ConfigOptions
+	})
+	if err = shared.StartShared(ctx, conn); err != nil {
+		log.Printf("[runtime] Codex Desktop handshake failed: %v", err)
+		return
+	}
+	if current != nil {
+		if !current.CanAttach() {
+			shared.Stop()
+			return
+		}
+		_ = current.Stop()
+	}
+	rt.client = shared
+	go m.forwardEvents(shared.Events())
 }

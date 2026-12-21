@@ -76,7 +76,8 @@ func TestRootHelpIncludesVersionEntryPoints(t *testing.T) {
 
 	err := cmd.Execute()
 	require.NoError(t, err)
-	assert.Contains(t, out.String(), "version     Show muxagent version")
+	assert.Regexp(t, `version +Show muxagent version`, out.String())
+	assert.Contains(t, out.String(), "codex-desktop")
 	assert.Contains(t, out.String(), "-v, --version")
 }
 

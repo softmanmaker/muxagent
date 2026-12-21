@@ -11,6 +11,7 @@ class MessagePartEvent {
   final String delta;
   final String partType;
   final String fullText;
+  final bool fromDesktop;
 
   MessagePartEvent({
     required this.partId,
@@ -19,6 +20,7 @@ class MessagePartEvent {
     this.delta = '',
     this.partType = '',
     this.fullText = '',
+    this.fromDesktop = false,
   });
 }
 

@@ -844,6 +844,10 @@ func (c *Client) handleAgentThoughtChunk(sessionID string, raw json.RawMessage) 
 }
 
 func (c *Client) handleUserMessageChunk(sessionID string, raw json.RawMessage) {
+	c.handleUserInput(sessionID, raw, false)
+}
+
+func (c *Client) handleUserInput(sessionID string, raw json.RawMessage, fromDesktop bool) {
 	var update acpprotocol.ContentChunk
 	if err := json.Unmarshal(raw, &update); err != nil {
 		return
@@ -879,11 +883,12 @@ func (c *Client) handleUserMessageChunk(sessionID string, raw json.RawMessage) {
 	c.msgMu.Unlock()
 
 	c.emit(messagePartEvent(appwire.EventMessageDelta, sessionID, &update, appwire.MessagePartEventApp{
-		MessageID: msgID,
-		PartID:    partID,
-		Role:      appwire.MessageRoleUser,
-		Delta:     contentChunkDisplayText(update.Content),
-		PartType:  "text",
+		MessageID:   msgID,
+		PartID:      partID,
+		Role:        appwire.MessageRoleUser,
+		FromDesktop: fromDesktop,
+		Delta:       contentChunkDisplayText(update.Content),
+		PartType:    "text",
 	}))
 }
 

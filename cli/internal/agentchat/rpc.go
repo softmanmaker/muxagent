@@ -559,7 +559,7 @@ func (s *Service) ResolveRequestedRuntime(runtimeID string) string {
 	return s.resolveRequestedRuntime(runtimeID)
 }
 
-func (s *Service) Prompt(_ context.Context, params appwire.PromptParams) (any, string) {
+func (s *Service) Prompt(ctx context.Context, params appwire.PromptParams) (any, string) {
 	if s == nil || s.runtime == nil {
 		return nil, "runtime not available"
 	}
@@ -572,67 +572,76 @@ func (s *Service) Prompt(_ context.Context, params appwire.PromptParams) (any, s
 		content = []domain.ContentBlock{{Type: "text", Text: params.Text}}
 	}
 
-	if !s.startBackground(func(ctx context.Context) {
-		now := time.Now()
+	return s.schedulePrompt(ctx, sessionID, content, params.Delivery)
+}
+
+func (s *Service) runPrompt(ctx context.Context, sessionID string, content []domain.ContentBlock, err error) {
+	var stopReason string
+	var usage *domain.PromptUsage
+	if ctx.Err() != nil {
+		return
+	}
+	now := time.Now()
+	if err == nil {
 		if evErr := s.SendEvent(sessionStatusEvent(sessionID, domain.SessionStatusRunning, now)); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
 			log.Printf("send session.status running event: %v", evErr)
 		}
-		stopReason, usage, err := s.runtime.Prompt(ctx, sessionID, content)
-		now = time.Now()
-		if err != nil {
-			if evErr := s.SendEvent(appwire.Event{
-				Type:      appwire.EventRunFailed,
-				SessionID: sessionID,
-				At:        now,
-				RunFailed: &appwire.RunFailedEvent{
-					App: appwire.RunFailedEventApp{
-						Error: appwire.SessionError{
-							Code:    "prompt_error",
-							Message: err.Error(),
-						},
-					},
-				},
-			}); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
-				log.Printf("send run.failed event: %v", evErr)
-			}
-			if evErr := s.SendEvent(sessionStatusEvent(sessionID, domain.SessionStatusError, now)); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
-				log.Printf("send session.status error event: %v", evErr)
-			}
-			return
-		}
-		runFinished := appwire.RunFinishedEventApp{StopReason: stopReason}
-		if usage != nil {
-			runFinished.TotalTokens = usage.TotalTokens
-			runFinished.InputTokens = usage.InputTokens
-			runFinished.OutputTokens = usage.OutputTokens
-			runFinished.CachedReadTokens = usage.CachedReadTokens
-			runFinished.CachedWriteTokens = usage.CachedWriteTokens
-		}
-		var anchor *appwire.NotificationAnchor
-		if provider, ok := s.runtime.(interface {
-			CompletionAnchor(string) *appwire.NotificationAnchor
-		}); ok {
-			anchor = provider.CompletionAnchor(sessionID)
+		stopReason, usage, err = s.runtime.Prompt(ctx, sessionID, content)
+	}
+	now = time.Now()
+	if err != nil {
+		code := "prompt_error"
+		if strings.Contains(err.Error(), "already has an active writer") {
+			code = "session_writer_busy"
 		}
 		if evErr := s.SendEvent(appwire.Event{
-			NotificationAnchor: anchor,
-			Type:               appwire.EventRunFinished,
-			SessionID:          sessionID,
-			At:                 now,
-			RunFinished: &appwire.RunFinishedEvent{
-				App: runFinished,
+			Type:      appwire.EventRunFailed,
+			SessionID: sessionID,
+			At:        now,
+			RunFailed: &appwire.RunFailedEvent{
+				App: appwire.RunFailedEventApp{
+					Error: appwire.SessionError{
+						Code:    code,
+						Message: err.Error(),
+					},
+				},
 			},
 		}); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
-			log.Printf("send run.finished event: %v", evErr)
+			log.Printf("send run.failed event: %v", evErr)
 		}
-		if evErr := s.SendEvent(sessionStatusEvent(sessionID, domain.SessionStatusIdle, now)); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
-			log.Printf("send session.status idle event: %v", evErr)
+		if evErr := s.SendEvent(sessionStatusEvent(sessionID, domain.SessionStatusError, now)); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
+			log.Printf("send session.status error event: %v", evErr)
 		}
-	}) {
-		return nil, "agentchat closed"
+		return
 	}
-
-	return appwire.AcceptedResult{Accepted: true}, ""
+	runFinished := appwire.RunFinishedEventApp{StopReason: stopReason}
+	if usage != nil {
+		runFinished.TotalTokens = usage.TotalTokens
+		runFinished.InputTokens = usage.InputTokens
+		runFinished.OutputTokens = usage.OutputTokens
+		runFinished.CachedReadTokens = usage.CachedReadTokens
+		runFinished.CachedWriteTokens = usage.CachedWriteTokens
+	}
+	var anchor *appwire.NotificationAnchor
+	if provider, ok := s.runtime.(interface {
+		CompletionAnchor(string) *appwire.NotificationAnchor
+	}); ok {
+		anchor = provider.CompletionAnchor(sessionID)
+	}
+	if evErr := s.SendEvent(appwire.Event{
+		NotificationAnchor: anchor,
+		Type:               appwire.EventRunFinished,
+		SessionID:          sessionID,
+		At:                 now,
+		RunFinished: &appwire.RunFinishedEvent{
+			App: runFinished,
+		},
+	}); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
+		log.Printf("send run.finished event: %v", evErr)
+	}
+	if evErr := s.SendEvent(sessionStatusEvent(sessionID, domain.SessionStatusIdle, now)); evErr != nil && !s.shouldIgnoreTransportError(evErr) {
+		log.Printf("send session.status idle event: %v", evErr)
+	}
 }
 
 func sessionStatusEvent(sessionID string, status domain.SessionStatus, at time.Time) appwire.Event {

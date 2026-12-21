@@ -17,11 +17,12 @@ import (
 
 // Transport manages a JSON-RPC 2.0 connection over stdio to a child process.
 type Transport struct {
-	maxFrame int
-	command  string
-	args     []string
-	cwd      string
-	env      map[string]string
+	sharedHandler func(*IncomingMessage)
+	maxFrame      int
+	command       string
+	args          []string
+	cwd           string
+	env           map[string]string
 
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
@@ -108,6 +109,9 @@ func (t *Transport) Start(ctx context.Context) error {
 
 // Stop gracefully terminates the child process.
 func (t *Transport) Stop() error {
+	if t.cmd == nil && t.stdin != nil {
+		return t.stdin.Close()
+	}
 	if t.processExited() {
 		<-t.done
 		return nil
@@ -272,6 +276,10 @@ func (t *Transport) readLoop() {
 					Error:   msg.Error,
 				}
 			}
+		} else if t.sharedHandler != nil && (msg.IsNotification() || msg.IsRequest()) {
+			// A shared turn may be approved on the GUI immediately after its request.
+			// Preserve wire order for notifications and server requests.
+			t.sharedHandler(&msg)
 		} else if msg.IsNotification() {
 			select {
 			case t.notifications <- &Notification{

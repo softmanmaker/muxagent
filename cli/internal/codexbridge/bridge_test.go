@@ -1,0 +1,99 @@
+package codexbridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestBridgeRouting(t *testing.T) {
+	var input, gui bytes.Buffer
+	p := &peer{prefix: "mux-1/", out: make(chan []byte, 8)}
+	b := bridge{input: &input, desktop: &gui, prefix: "mux-", peer: p, approvals: map[string][]byte{}}
+	require.NoError(t, b.upstream(p, []byte(`{"id":4,"method":"thread/read","params":{"threadId":"id"}}`)))
+	require.JSONEq(t, `{"id":"mux-1/4","method":"thread/read","params":{"threadId":"id"}}`, input.String())
+	require.NoError(t, b.downstream([]byte(`{"id":4,"result":"gui"}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":"mux-1/4","result":"phone"}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":"mux-0/4","result":"stale"}`)))
+	require.JSONEq(t, `{"id":4,"result":"gui"}`, gui.String())
+	require.Len(t, p.out, 1)
+	require.JSONEq(t, `{"id":4,"result":"phone"}`, string(<-p.out))
+	require.Error(t, b.upstream(p, []byte(`{"id":5,"method":"thread/unsubscribe"}`)))
+	for _, desktopFirst := range []bool{true, false} {
+		input.Reset()
+		msg := []byte(`{"id":8,"method":"item/commandExecution/requestApproval","params":{"threadId":"id"}}`)
+		require.NoError(t, b.downstream(msg))
+		require.Equal(t, msg, <-p.out)
+		first, second := p, (*peer)(nil)
+		if desktopFirst {
+			first, second = second, first
+		}
+		require.NoError(t, b.upstream(first, []byte(`{"id":8,"result":{"decision":"decline"}}`)))
+		require.NoError(t, b.upstream(second, []byte(`{"id":8,"result":{"decision":"accept"}}`)))
+		require.JSONEq(t, `{"id":8,"result":{"decision":"decline"}}`, input.String())
+		if desktopFirst {
+			require.Contains(t, string(<-p.out), "approvalResolved")
+		}
+	}
+}
+
+func TestServerInvocation(t *testing.T) {
+	for _, args := range [][]string{{"app-server"}, {"app-server", "--stdio"}, {"app-server", "--listen", "stdio://"}} {
+		require.True(t, isServer(args))
+	}
+	for _, args := range [][]string{{"--version"}, {"app-server", "daemon"}, {"app-server", "generate-json-schema"}, {"app-server", "--print-startup-config"}, {"app-server", "--listen", "ws://localhost:1"}} {
+		require.False(t, isServer(args))
+	}
+}
+
+func TestLocalEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0700))
+	l, err := listen(dir)
+	require.NoError(t, err)
+	defer l.Close()
+	require.NotContains(t, []string{"tcp", "tcp4", "tcp6", "udp", "udp4", "udp6"}, l.Addr().Network())
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		c, e := l.Accept()
+		if e == nil {
+			defer c.Close()
+			e = json.NewEncoder(c).Encode("local")
+			if e == nil {
+				var ack string
+				e = json.NewDecoder(c).Decode(&ack)
+			}
+		}
+		done <- e
+	}()
+	c, err := dial(ctx, dir)
+	require.NoError(t, err)
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	var value string
+	require.NoError(t, json.NewDecoder(c).Decode(&value))
+	require.Equal(t, "local", value)
+	_, err = fmt.Fprintln(c, `"ack"`)
+	require.NoError(t, err)
+	require.NoError(t, <-done)
+}
+
+func TestPeerReplaysActiveTurn(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	b.SetDeadline(time.Now().Add(time.Second))
+	br := bridge{active: map[string][]byte{"thread": []byte(`{"method":"turn/started"}`)}}
+	go br.attach(a)
+	var msg frame
+	require.NoError(t, json.NewDecoder(b).Decode(&msg))
+	require.Equal(t, "turn/started", msg.Method)
+}

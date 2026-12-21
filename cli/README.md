@@ -70,6 +70,38 @@ starting the daemon.
 After pairing, the mobile app can connect to supported runtimes such as Claude
 Code, Codex, Gemini CLI, GitHub Copilot, OpenCode, and Goose.
 
+### Share a Codex Desktop session
+
+Start the paired MuxAgent daemon. Quit the existing Codex Desktop application
+after its current work finishes. Launch a new instance through the command below.
+The override applies only to that launch. A normal launch restores standalone
+behavior. No global PATH, registry or launchd changes are needed.
+
+On macOS with Codex installed in the ChatGPT.app bundle, run
+`muxagent codex-desktop`. For other installations, provide the actual paths
+to the bundled CLI and the desktop executable. Replace the sample paths below.
+
+```powershell
+muxagent codex-desktop --cli "C:\Codex\resources\codex.exe" -- "C:\Codex\Codex.exe"
+```
+
+```sh
+muxagent codex-desktop --cli /opt/codex/resources/codex -- /opt/codex/Codex
+```
+
+The desktop build must honor `CODEX_CLI_PATH` and launch its app-server over
+stdio. A standalone terminal session or a GUI already running outside the
+launcher can still hold an exclusive writer. The phone can browse saved history
+in that case. Sharing uses a private Unix socket in `~/.muxagent/codex-ipc`
+on Linux and macOS and a local, current-user named pipe on Windows. The bridge
+opens no TCP or UDP port. The existing daemon control API stays on loopback.
+
+The phone imports the session directory on connection and loads history when
+a conversation opens. During a turn, choose to queue a follow-up or interrupt
+and send. Pending messages are held in daemon memory and expire on daemon exit.
+Closing the desktop ends the shared backend. A disconnected phone leaves the
+desktop running.
+
 ## Workflow Graphs
 
 A task config defines a workflow graph — the sequence of nodes and the edges

@@ -152,6 +152,7 @@ func newRootCmd(opts rootOptions) *cobra.Command {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 
 	rootCmd.AddCommand(
+		codexDesktopCmd(),
 		appserver.NewCmd(),
 		auth.NewCmd(),
 		config.NewCmd(),

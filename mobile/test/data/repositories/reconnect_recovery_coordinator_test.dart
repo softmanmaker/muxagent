@@ -111,7 +111,7 @@ class _FakeEventRepository extends EventRepository {
   }
 
   @override
-  Future<RepairStepResult> syncKnownSessions(String machineId) async {
+  Future<RepairStepResult> syncSessionCatalog(String machineId) async {
     callOrder.add('knownSessions');
     final blocker = knownSessionsBlocker;
     if (blocker != null) {

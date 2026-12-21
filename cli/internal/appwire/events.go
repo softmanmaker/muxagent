@@ -30,12 +30,13 @@ const (
 )
 
 type MessagePartEventApp struct {
-	PartID    string      `json:"partId"`
-	MessageID string      `json:"messageId"`
-	Role      MessageRole `json:"role,omitempty"`
-	Delta     string      `json:"delta"`
-	PartType  string      `json:"partType"`
-	FullText  string      `json:"fullText"`
+	FromDesktop bool        `json:"fromDesktop,omitempty"`
+	PartID      string      `json:"partId"`
+	MessageID   string      `json:"messageId"`
+	Role        MessageRole `json:"role,omitempty"`
+	Delta       string      `json:"delta"`
+	PartType    string      `json:"partType"`
+	FullText    string      `json:"fullText"`
 }
 
 type MessagePartEvent struct {

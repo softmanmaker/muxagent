@@ -1,0 +1,63 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/LaLanMo/muxagent/cli/internal/appwire"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	defer remote.Close()
+	remote.SetDeadline(time.Now().Add(4 * time.Second))
+	c := NewCodex(Config{RuntimeID: "codex"}, nil)
+	started := make(chan error, 1)
+	go func() { started <- c.StartShared(ctx, local) }()
+	dec, enc := json.NewDecoder(remote), json.NewEncoder(remote)
+	var req Request
+	require.NoError(t, dec.Decode(&req))
+	require.Equal(t, "thread/loaded/list", req.Method)
+	require.NoError(t, enc.Encode(object{"id": req.ID, "result": object{"data": []string{"t"}}}))
+	require.NoError(t, <-started)
+	defer c.Stop()
+	send := func(method string, params object) {
+		require.NoError(t, enc.Encode(object{"method": method, "params": params}))
+	}
+	next := func(kind appwire.EventType) appwire.Event {
+		select {
+		case ev := <-c.Events():
+			require.Equal(t, kind, ev.Type)
+			return ev
+		case <-ctx.Done():
+			t.Fatal("missing event", kind)
+			return appwire.Event{}
+		}
+	}
+	send("thread/started", object{"thread": object{"id": "t", "cwd": "/work"}})
+	send("turn/started", object{"threadId": "t", "turn": object{"id": "one"}})
+	require.Equal(t, "/work", next(appwire.EventSessionStatus).SessionInfo.App.CWD)
+	send("item/completed", object{"threadId": "t", "turnId": "one", "item": object{"id": "msg", "type": "userMessage", "content": []object{{"type": "text", "text": "desktop input"}}}})
+	user := next(appwire.EventMessageDelta).MessagePart.App
+	require.True(t, user.FromDesktop)
+	require.Equal(t, "desktop input", user.Delta)
+	send("item/agentMessage/delta", object{"threadId": "t", "turnId": "one", "itemId": "m", "delta": "answer"})
+	require.Equal(t, "answer", next(appwire.EventMessageDelta).MessagePart.App.Delta)
+	done := make(chan error, 1)
+	go func() { done <- c.WaitDesktop(ctx, "t", true) }()
+	require.NoError(t, dec.Decode(&req))
+	require.Equal(t, "turn/interrupt", req.Method)
+	require.JSONEq(t, `{"threadId":"t","turnId":"one"}`, string(req.Params))
+	require.NoError(t, enc.Encode(object{"id": req.ID, "result": object{}}))
+	require.Empty(t, done)
+	send("turn/completed", object{"threadId": "t", "turn": object{"id": "one", "status": "interrupted"}})
+	require.Equal(t, "cancelled", next(appwire.EventRunFinished).RunFinished.App.StopReason)
+	require.Equal(t, "idle", string(next(appwire.EventSessionStatus).SessionInfo.App.Status))
+	require.NoError(t, <-done)
+}

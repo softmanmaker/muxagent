@@ -77,6 +77,7 @@ type PromptContentBlock struct {
 }
 
 type PromptParams struct {
+	Delivery  string               `json:"delivery,omitempty"`
 	SessionID string               `json:"sessionId"`
 	Content   []PromptContentBlock `json:"content,omitempty"`
 	Text      string               `json:"text,omitempty"`

@@ -133,6 +133,7 @@ func (d *Daemon) Start() error {
 		d.relay = relayAdapter.client
 	}
 	d.chat = chatService
+	go d.rt.WatchDesktop(daemonCtx)
 	d.attachPublisher = chatService
 
 	mux := http.NewServeMux()

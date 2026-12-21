@@ -34,4 +34,33 @@ void main() {
     expect(textField.textInputAction, TextInputAction.newline);
     expect(textField.onSubmitted, isNull);
   });
+  testWidgets('running turn allows typing and selecting interrupt', (
+    tester,
+  ) async {
+    final input = TextEditingController();
+    addTearDown(input.dispose);
+    bool? interrupt;
+    await tester.pumpWidget(
+      localizedTestApp(
+        child: Scaffold(
+          body: ChatInputBar(
+            controller: input,
+            sessionStatus: SessionStatus.running,
+            onInterruptChanged: (value) => interrupt = value,
+            onSend: () {},
+            onCancel: () {},
+            onAttach: () {},
+            imagePreviews: const [],
+            onRemoveImage: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'next');
+    expect(input.text, 'next');
+    expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
+    await tester.tap(find.byType(ChoiceChip).last);
+    expect(interrupt, isTrue);
+  });
 }

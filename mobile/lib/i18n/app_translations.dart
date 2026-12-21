@@ -247,6 +247,11 @@ const _enUS = <String, String>{
   Tx.chatForceRefresh: 'Force refresh history',
   Tx.chatForceRefreshHint:
       'Reload the entire conversation from the computer to repair missing messages.',
+  Tx.chatQueue: 'Send after this run',
+  Tx.chatInterrupt: 'Interrupt and send',
+  Tx.chatWriterBusy:
+      'Message not sent. Another Codex instance owns this conversation. Release it there and retry.',
+  Tx.chatSendFailed: 'Could not send. Draft restored.',
   Tx.chatRefreshDone: 'Conversation refreshed',
   Tx.chatRefreshFailed: 'Refresh failed. Try again.',
   Tx.chatRefreshingHistory:
@@ -536,6 +541,10 @@ const _zhCN = <String, String>{
   Tx.chatRefresh: '刷新会话',
   Tx.chatForceRefresh: '强制刷新会话',
   Tx.chatForceRefreshHint: '从电脑重新获取整个会话，修复本地缺失的消息。',
+  Tx.chatQueue: '等本轮结束再发',
+  Tx.chatInterrupt: '立即打断并发送',
+  Tx.chatWriterBusy: '消息未发送。另一个 Codex 实例仍占用此会话，请在那边释放后重试。',
+  Tx.chatSendFailed: '发送失败，已恢复草稿',
   Tx.chatRefreshDone: '会话已刷新',
   Tx.chatRefreshFailed: '刷新失败，请重试',
   Tx.chatRefreshingHistory: '正在刷新对话历史，操作暂时不可用。',
@@ -828,6 +837,10 @@ const _jaJP = <String, String>{
   Tx.chatRefresh: '会話を更新',
   Tx.chatForceRefresh: '履歴を強制更新',
   Tx.chatForceRefreshHint: 'パソコンから会話全体を再取得し、欠けたメッセージを復元します。',
+  Tx.chatQueue: '終了後に送信',
+  Tx.chatInterrupt: '中断して送信',
+  Tx.chatWriterBusy: '他の Codex がこの会話を使用中です。解放して再送してください。',
+  Tx.chatSendFailed: '送信失敗。下書きを復元しました。',
   Tx.chatRefreshDone: '会話を更新しました',
   Tx.chatRefreshFailed: '更新に失敗しました。もう一度お試しください。',
   Tx.chatRefreshingHistory: 'チャット履歴を更新中です。操作は一時的に無効です。',
@@ -1118,6 +1131,10 @@ const _koKR = <String, String>{
   Tx.chatRefresh: '대화 새로고침',
   Tx.chatForceRefresh: '기록 강제 새로고침',
   Tx.chatForceRefreshHint: '컴퓨터에서 전체 대화를 다시 불러와 누락된 메시지를 복구합니다.',
+  Tx.chatQueue: '완료 후 보내기',
+  Tx.chatInterrupt: '중단하고 보내기',
+  Tx.chatWriterBusy: '다른 Codex에서 대화를 사용 중입니다. 해제한 후 다시 보내세요.',
+  Tx.chatSendFailed: '전송 실패. 초안을 복원했습니다.',
   Tx.chatRefreshDone: '대화를 새로고침했습니다',
   Tx.chatRefreshFailed: '새로고침에 실패했습니다. 다시 시도하세요.',
   Tx.chatRefreshingHistory: '채팅 기록을 새로 고치는 중입니다. 작업은 잠시 비활성화됩니다.',
@@ -1431,6 +1448,11 @@ const _esES = <String, String>{
   Tx.chatForceRefresh: 'Forzar actualización',
   Tx.chatForceRefreshHint:
       'Vuelve a cargar toda la conversación desde el equipo para recuperar mensajes.',
+  Tx.chatQueue: 'Enviar al terminar',
+  Tx.chatInterrupt: 'Interrumpir y enviar',
+  Tx.chatWriterBusy:
+      'Otro Codex usa esta conversación. Libérala e inténtalo de nuevo.',
+  Tx.chatSendFailed: 'Error al enviar. Borrador restaurado.',
   Tx.chatRefreshDone: 'Conversación actualizada',
   Tx.chatRefreshFailed: 'Error al actualizar. Inténtalo de nuevo.',
   Tx.chatRefreshingHistory:
@@ -1755,6 +1777,11 @@ const _frFR = <String, String>{
   Tx.chatForceRefresh: 'Forcer la mise à jour',
   Tx.chatForceRefreshHint:
       'Recharger toute la conversation depuis l’ordinateur pour récupérer les messages manquants.',
+  Tx.chatQueue: 'Envoyer à la fin',
+  Tx.chatInterrupt: 'Interrompre et envoyer',
+  Tx.chatWriterBusy:
+      'Un autre Codex utilise cette discussion. Libérez-la puis réessayez.',
+  Tx.chatSendFailed: 'Échec de l’envoi. Brouillon restauré.',
   Tx.chatRefreshDone: 'Conversation actualisée',
   Tx.chatRefreshFailed: 'Échec de la mise à jour. Réessayez.',
   Tx.chatRefreshingHistory:
@@ -2077,6 +2104,11 @@ const _deDE = <String, String>{
   Tx.chatForceRefresh: 'Aktualisierung erzwingen',
   Tx.chatForceRefreshHint:
       'Den gesamten Chat vom Computer neu laden, um fehlende Nachrichten wiederherzustellen.',
+  Tx.chatQueue: 'Nach Abschluss senden',
+  Tx.chatInterrupt: 'Unterbrechen und senden',
+  Tx.chatWriterBusy:
+      'Eine andere Codex-Instanz nutzt diesen Chat. Dort freigeben und erneut senden.',
+  Tx.chatSendFailed: 'Senden fehlgeschlagen. Entwurf wiederhergestellt.',
   Tx.chatRefreshDone: 'Chat aktualisiert',
   Tx.chatRefreshFailed:
       'Aktualisierung fehlgeschlagen. Bitte erneut versuchen.',
@@ -2395,6 +2427,11 @@ const _ptBR = <String, String>{
   Tx.chatForceRefresh: 'Forçar atualização',
   Tx.chatForceRefreshHint:
       'Recarregue toda a conversa do computador para recuperar mensagens ausentes.',
+  Tx.chatQueue: 'Enviar ao terminar',
+  Tx.chatInterrupt: 'Interromper e enviar',
+  Tx.chatWriterBusy:
+      'Outra instância do Codex usa esta conversa. Libere-a e tente novamente.',
+  Tx.chatSendFailed: 'Falha ao enviar. Rascunho restaurado.',
   Tx.chatRefreshDone: 'Conversa atualizada',
   Tx.chatRefreshFailed: 'Falha ao atualizar. Tente novamente.',
   Tx.chatRefreshingHistory:

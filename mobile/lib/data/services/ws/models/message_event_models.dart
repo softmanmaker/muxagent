@@ -86,6 +86,7 @@ class AppMessagePartDto {
   final String delta;
   final String partType;
   final String fullText;
+  final bool fromDesktop;
 
   const AppMessagePartDto({
     required this.partId,
@@ -94,6 +95,7 @@ class AppMessagePartDto {
     required this.delta,
     required this.partType,
     this.fullText = '',
+    this.fromDesktop = false,
   });
 
   factory AppMessagePartDto.fromJson(Map<String, dynamic> json) {
@@ -109,6 +111,7 @@ class AppMessagePartDto {
       delta: _requireString(json, 'delta'),
       partType: _requireString(json, 'partType'),
       fullText: fullText as String? ?? '',
+      fromDesktop: json['fromDesktop'] == true,
     );
   }
 }

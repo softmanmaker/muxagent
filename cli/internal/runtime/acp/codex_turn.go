@@ -23,10 +23,12 @@ type nativeTurn struct {
 }
 
 type activeTurn struct {
-	id       string
-	done     chan nativeTurn
-	streamed map[string]bool
-	usage    *domain.PromptUsage
+	desktopDone chan struct{}
+	interrupt   bool
+	id          string
+	done        chan nativeTurn
+	streamed    map[string]bool
+	usage       *domain.PromptUsage
 }
 
 func encode(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
@@ -108,15 +110,48 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 		c.mu.Unlock()
 		return "", nil, errors.New("turn already active")
 	}
+	params, err := turnParams(s, id, content)
+	if err != nil {
+		c.mu.Unlock()
+		return "", nil, err
+	}
 	a := &activeTurn{done: make(chan nativeTurn, 1), streamed: map[string]bool{}}
 	c.turns[id] = a
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); delete(c.turns, id); c.mu.Unlock(); c.clearApprovals(id) }()
+	defer func() { c.clearApprovals(id); c.mu.Lock(); delete(c.turns, id); c.mu.Unlock() }()
 	c.clearSessionMsgState(id)
-	params, err := turnParams(s, id, content)
-	if err != nil {
-		return "", nil, err
+	if s.needsResume {
+		sandbox, _, approval := preset(s.mode)
+		resume := object{"threadId": id, "excludeTurns": true, "sandbox": sandbox, "approvalPolicy": approval}
+		if s.cwd != "" {
+			resume["cwd"] = s.cwd
+		}
+		if c.shared {
+			resume = object{"threadId": id, "excludeTurns": true}
+		}
+		raw, err := c.transport.Call(ctx, "thread/resume", resume)
+		if err != nil {
+			return "", nil, err
+		}
+		var result threadResult
+		if json.Unmarshal(raw, &result) != nil || result.Thread.ID != id {
+			return "", nil, errors.New("unexpected resumed Codex thread")
+		}
 	}
+	// Leave the app-server running, but release this thread when idle.
+	defer func() {
+		if c.shared {
+			return
+		}
+		release, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, _ = c.transport.Call(release, "thread/unsubscribe", object{"threadId": id})
+		c.mu.Lock()
+		current := c.sessions[id]
+		current.needsResume = true
+		c.sessions[id] = current
+		c.mu.Unlock()
+	}()
 	raw, err := c.transport.Call(ctx, "turn/start", params)
 	if err != nil {
 		return "", nil, err
@@ -127,7 +162,11 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 	}
 	c.mu.Lock()
 	a.id = result.Turn.ID
+	interrupt := a.interrupt
 	c.mu.Unlock()
+	if interrupt {
+		_ = c.Cancel(ctx, id)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -161,24 +200,29 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 
 func (c *Codex) Cancel(ctx context.Context, id string) error {
 	c.mu.Lock()
-	tid := ""
-	if t := c.turns[id]; t != nil {
-		tid = t.id
-	}
-	c.mu.Unlock()
-	if tid == "" {
+	t := c.turns[id]
+	if t == nil {
+		c.mu.Unlock()
 		return errors.New("no active turn")
 	}
+	tid := t.id
+	if tid == "" {
+		t.interrupt = true
+		c.mu.Unlock()
+		return nil
+	}
+	c.mu.Unlock()
 	_, err := c.transport.Call(ctx, "turn/interrupt", object{"threadId": id, "turnId": tid})
 	return err
 }
 
 func (c *Codex) notification(n *Notification) {
 	var e struct {
-		ThreadID, TurnID, ItemID, Delta string
-		Item                            nativeItem
-		Turn                            nativeTurn
-		TokenUsage                      struct {
+		ThreadID, TurnID, ItemID, Delta, RequestID string
+		Thread                                     struct{ ID, CWD, Name, Preview string }
+		Item                                       nativeItem
+		Turn                                       nativeTurn
+		TokenUsage                                 struct {
 			Total              struct{ InputTokens, OutputTokens, CachedInputTokens, TotalTokens int64 }
 			ModelContextWindow int64
 		}
@@ -187,6 +231,19 @@ func (c *Codex) notification(n *Notification) {
 		return
 	}
 	id := e.ThreadID
+	if c.shared && n.Method == "muxagent/approvalResolved" {
+		c.desktopReplied(e.RequestID)
+		return
+	}
+	if c.shared && n.Method == "thread/started" && e.Thread.ID != "" {
+		c.mu.Lock()
+		c.desktopMeta[e.Thread.ID] = threadData{CWD: e.Thread.CWD, Name: first(e.Thread.Name, e.Thread.Preview)}
+		c.mu.Unlock()
+		return
+	}
+	if c.shared && n.Method == "turn/started" && id != "" && e.Turn.ID != "" {
+		c.desktopStart(id, e.Turn.ID)
+	}
 	c.mu.Lock()
 	t := c.turns[id]
 	if t == nil || t.id != "" && first(e.TurnID, e.Turn.ID) != "" && t.id != first(e.TurnID, e.Turn.ID) {
@@ -206,10 +263,22 @@ func (c *Codex) notification(n *Notification) {
 		t.streamed[e.ItemID] = true
 		c.handleAgentMessageChunk(id, chunk(e.ItemID, e.Delta))
 	case "item/started", "item/completed":
-		if e.Item.Type != "userMessage" {
+		if e.Item.Type == "userMessage" {
+			if t.desktopDone != nil && n.Method == "item/completed" {
+				for _, v := range e.Item.Content {
+					if v.Type == "text" {
+						c.handleUserInput(id, chunk(e.Item.ID, v.Text), true)
+					}
+				}
+			}
+		} else {
 			renderItem(c.Client, id, e.Item, n.Method == "item/completed", !t.streamed[e.Item.ID])
 		}
 	case "turn/completed":
+		if t.desktopDone != nil {
+			c.desktopFinish(id, t, e.Turn)
+			return
+		}
 		select {
 		case t.done <- e.Turn:
 		default:
@@ -228,7 +297,7 @@ func (c *Codex) request(req *IncomingMessage) {
 	c.mu.Unlock()
 	switch req.Method {
 	case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
-		if !active {
+		if !active && !c.shared {
 			_ = c.transport.Respond(req.ID, object{"decision": "decline"})
 			return
 		}

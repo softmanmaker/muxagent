@@ -15,6 +15,8 @@ class ChatInputBar extends StatelessWidget {
   final SessionStatus sessionStatus;
   final bool composerEnabled;
   final bool canCancel;
+  final bool interrupt;
+  final ValueChanged<bool>? onInterruptChanged;
   final VoidCallback onSend;
   final VoidCallback onCancel;
   final VoidCallback onAttach;
@@ -32,6 +34,8 @@ class ChatInputBar extends StatelessWidget {
     required this.sessionStatus,
     this.composerEnabled = true,
     this.canCancel = true,
+    this.interrupt = false,
+    this.onInterruptChanged,
     required this.onSend,
     required this.onCancel,
     required this.onAttach,
@@ -44,7 +48,9 @@ class ChatInputBar extends StatelessWidget {
     this.onMicStop,
   });
 
-  bool get _isRunning => sessionStatus == SessionStatus.running;
+  bool get _isRunning =>
+      sessionStatus == SessionStatus.running ||
+      sessionStatus == SessionStatus.waitingApproval;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +62,23 @@ class ChatInputBar extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_isRunning && onInterruptChanged != null)
+              Wrap(
+                alignment: WrapAlignment.center,
+                children: [
+                  ChoiceChip(
+                    label: Text(Tx.chatQueue.tr),
+                    selected: !interrupt,
+                    onSelected: (_) => onInterruptChanged!(false),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: Text(Tx.chatInterrupt.tr),
+                    selected: interrupt,
+                    onSelected: (_) => onInterruptChanged!(true),
+                  ),
+                ],
+              ),
             if (imagePreviews.isNotEmpty) _buildPreviewStrip(),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
@@ -65,7 +88,7 @@ class ChatInputBar extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  if (!_isRunning && composerEnabled)
+                  if (composerEnabled)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: _buildControl(
@@ -83,7 +106,7 @@ class ChatInputBar extends StatelessWidget {
                             color: AppTheme.surfaceMuted,
                             child: TextField(
                               controller: controller,
-                              enabled: !_isRunning && composerEnabled,
+                              enabled: composerEnabled,
                               textAlignVertical: TextAlignVertical.center,
                               autocorrect: false,
                               smartDashesType: SmartDashesType.disabled,
@@ -119,11 +142,11 @@ class ChatInputBar extends StatelessWidget {
                           ),
                   ),
                   const SizedBox(width: 8),
-                  _isRunning && canCancel
-                      ? _buildCancelButton()
-                      : _isRunning
-                      ? _buildDisabledSendButton()
-                      : isTranscribing
+                  if (_isRunning && canCancel) ...[
+                    _buildCancelButton(),
+                    const SizedBox(width: 8),
+                  ],
+                  isTranscribing
                       ? _buildTranscribingIndicator()
                       : isRecording
                       ? _buildStopRecordingButton()

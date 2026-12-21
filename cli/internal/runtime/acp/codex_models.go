@@ -171,6 +171,8 @@ func (c *modelCatalog) read(ctx context.Context, force bool) ([]codexModel, bool
 }
 
 type codexSettings struct {
+	cwd                 string
+	needsResume         bool
 	model, effort, mode string
 	fast                bool
 	models              []codexModel

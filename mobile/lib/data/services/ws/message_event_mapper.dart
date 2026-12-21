@@ -19,6 +19,7 @@ class MessageEventMapper {
         delta: app.delta,
         partType: app.partType,
         fullText: app.fullText,
+        fromDesktop: app.fromDesktop,
       ),
     );
   }

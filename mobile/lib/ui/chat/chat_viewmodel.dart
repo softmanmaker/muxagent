@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/repositories/event_repository.dart';
 import '../../data/repositories/reconnect_recovery_coordinator.dart';
@@ -195,7 +196,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     required bool hasOptimisticUserMessage,
     required MessagePartEvent? part,
   }) {
-    return hasOptimisticUserMessage && part?.role == MessageRole.user;
+    return hasOptimisticUserMessage &&
+        part?.role == MessageRole.user &&
+        part?.fromDesktop != true;
   }
 
   @visibleForTesting
@@ -344,9 +347,18 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         isRecoveringAfterReconnect: isRecoveringAfterReconnect.value,
       ) &&
       !isPromptPending.value &&
-      !isCancelingRun.value &&
-      sessionStatus.value != SessionStatus.running &&
-      sessionStatus.value != SessionStatus.waitingApproval;
+      !isCancelingRun.value;
+  final interruptOnSend = false.obs;
+  bool _deliveryChanged = false;
+  Future<void> setInterruptOnSend(bool value) async {
+    _deliveryChanged = true;
+    interruptOnSend.value = value;
+    await (await SharedPreferences.getInstance()).setBool(
+      'chat.interruptOnSend',
+      value,
+    );
+  }
+
   bool get canMutateSession =>
       uiMode.value == ChatUiMode.normal &&
       currentTransportState == ConnState.connected &&
@@ -452,6 +464,14 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   @override
   void onInit() {
     super.onInit();
+    unawaited(
+      SharedPreferences.getInstance().then((prefs) {
+        if (!isClosed && !_deliveryChanged) {
+          interruptOnSend.value =
+              prefs.getBool('chat.interruptOnSend') ?? false;
+        }
+      }),
+    );
     WidgetsBinding.instance.addObserver(this);
     final args = Get.arguments as Map<String, dynamic>;
     machineId = args['machineId'] as String;
@@ -1347,7 +1367,12 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
             sessionId: sessionId,
             role: MessageRole.agent,
             parts: [
-              MessagePart(type: PartType.text, text: event.error!.message),
+              MessagePart(
+                type: PartType.text,
+                text: event.error!.code == 'session_writer_busy'
+                    ? Tx.chatWriterBusy.tr
+                    : event.error!.message,
+              ),
             ],
             createdAt: event.at,
           );
@@ -1985,6 +2010,10 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final hasImages = pendingImages.isNotEmpty;
     if (trimmed.isEmpty && !hasImages) return;
 
+    final busy =
+        sessionStatus.value == SessionStatus.running ||
+        sessionStatus.value == SessionStatus.waitingApproval;
+    final interrupt = busy && interruptOnSend.value;
     inputController.clear();
 
     // Snapshot pending images and clear state
@@ -2047,10 +2076,16 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         machineId: machineId,
         sessionId: sessionId,
         content: content,
+        interrupt: interrupt,
       );
+      if (busy && !isClosed) {
+        isPromptPending.value = false;
+        AppToast.show(interrupt ? Tx.chatInterrupt.tr : Tx.chatQueue.tr);
+      }
       unawaited(_reconcileSessionTruthAfterAck());
     } catch (e) {
       debugPrint('Prompt rejected: $e');
+      if (!isClosed) AppToast.show(Tx.chatSendFailed.tr);
       isPromptPending.value = false;
       _hasOptimisticUserMsg = false;
       chatState.messages.remove(userMsg.id);

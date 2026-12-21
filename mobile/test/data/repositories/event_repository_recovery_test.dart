@@ -35,6 +35,16 @@ class _FakeWsSessionRepository extends WsSessionRepository {
   final _events = StreamController<WsEvent>.broadcast();
   List<ApprovalRequest> nextApprovals = const [];
   List<ResolvedSessionSnapshot> nextResolvedSessions = const [];
+  List<ResolvedSessionSnapshot> catalog = const [];
+  Object? catalogError;
+  @override
+  Future<List<ResolvedSessionSnapshot>> listSessions({
+    required String machineId,
+  }) async {
+    if (catalogError != null) throw catalogError!;
+    return catalog;
+  }
+
   bool activeSessionAvailable = true;
   ReplayHeadSnapshot nextReplayHead = const ReplayHeadSnapshot(
     streamEpoch: 77,
@@ -654,6 +664,51 @@ void main() {
 
         expect(result.ok, isTrue);
         expect(repo.sessionById('resolved-only'), isNull);
+      },
+    );
+
+    test(
+      'first connection discovers history and reconnect preserves ownership',
+      () async {
+        wsRepo.catalog = [
+          for (final id in ['desktop', sessionId])
+            ResolvedSessionSnapshot(
+              sessionId: id,
+              title: 'Desktop',
+              cwd: '/workspace',
+              runtime: 'codex',
+              status: SessionStatus.idle,
+              updatedAt: DateTime.now(),
+            ),
+        ];
+        expect((await repo.syncSessionCatalog('machine-2')).changed, isTrue);
+        expect((await repo.syncSessionCatalog('machine-2')).changed, isFalse);
+        expect(repo.sessionById(sessionId)?.machineId, 'machine-1');
+        expect(repo.sessionById('desktop')?.machineId, 'machine-2');
+        expect(repo.sessionById('desktop')?.isRead, isTrue);
+        wsRepo.catalog = [];
+        await repo.syncSessionCatalog('machine-2');
+        expect(repo.sessionById('desktop')?.title, 'Desktop');
+      },
+    );
+
+    test(
+      'catalog failure falls back to known sessions and schedules retry',
+      () async {
+        wsRepo.catalogError = StateError('timeout');
+        wsRepo.nextResolvedSessions = [
+          ResolvedSessionSnapshot(
+            sessionId: sessionId,
+            title: 'Fallback',
+            cwd: '/workspace',
+            runtime: 'codex',
+            status: SessionStatus.idle,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+        final result = await repo.syncSessionCatalog('machine-1');
+        expect(result.ok, isFalse);
+        expect(repo.sessionById(sessionId)?.title, 'Fallback');
       },
     );
 

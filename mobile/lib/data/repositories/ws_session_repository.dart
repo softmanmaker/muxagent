@@ -380,6 +380,18 @@ class WsSessionRepository {
         text.contains('method not found');
   }
 
+  Future<List<ResolvedSessionSnapshot>> listSessions({
+    required String machineId,
+  }) async {
+    final response = await _relay.callRpcDecoded(
+      machineId: machineId,
+      method: 'session.list',
+      params: const {'limit': 0},
+      decode: RpcSessionResolveResponseDto.fromJson,
+    );
+    return RpcResultMapper.toResolvedSessions(response.sessions);
+  }
+
   Future<List<ResolvedSessionSnapshot>> resolveSessions({
     required String machineId,
     required Iterable<String> sessionIds,
@@ -472,6 +484,7 @@ class WsSessionRepository {
     required String machineId,
     required String sessionId,
     required List<PromptContentBlock> content,
+    bool? interrupt,
   }) async {
     final params = RpcSessionPromptParamsDto(
       sessionId: sessionId,
@@ -480,7 +493,10 @@ class WsSessionRepository {
     final response = await _relay.callRpcDecoded(
       machineId: machineId,
       method: 'session.prompt',
-      params: params.toJson(),
+      params: {
+        ...params.toJson(),
+        if (interrupt != null) 'delivery': interrupt ? 'interrupt' : 'queue',
+      },
       decode: RpcAcceptedResponseDto.fromJson,
     );
     if (!response.accepted) {

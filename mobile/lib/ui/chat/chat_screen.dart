@@ -337,6 +337,8 @@ class ChatScreen extends GetView<ChatViewModel> {
                 sessionStatus: controller.sessionStatus.value,
                 composerEnabled: controller.canPrompt,
                 canCancel: controller.canCancelRun,
+                interrupt: controller.interruptOnSend.value,
+                onInterruptChanged: controller.setInterruptOnSend,
                 onSend: () =>
                     controller.sendMessage(controller.inputController.text),
                 onCancel: controller.cancelSession,

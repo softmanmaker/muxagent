@@ -358,6 +358,11 @@ void main() {
         },
       };
 
+      final catalog = await repo.listSessions(machineId: 'machine-1');
+      expect(relay.lastMethod, 'session.list');
+      expect(relay.lastParams, {'limit': 0});
+      expect(catalog.single.sessionId, 'sid-1');
+
       final sessions = await repo.resolveSessions(
         machineId: 'machine-1',
         sessionIds: ['sid-1'],
@@ -645,6 +650,19 @@ void main() {
           {'type': 'text', 'text': 'hello'},
         ],
       });
+
+      for (final interrupt in [true, false]) {
+        await repo.promptSession(
+          machineId: 'machine-1',
+          sessionId: 'sid-1',
+          content: [PromptContentBlock.text('next')],
+          interrupt: interrupt,
+        );
+        expect(
+          relay.lastParams?['delivery'],
+          interrupt ? 'interrupt' : 'queue',
+        );
+      }
 
       relay.nextPayload = {
         'result': {'ok': true},

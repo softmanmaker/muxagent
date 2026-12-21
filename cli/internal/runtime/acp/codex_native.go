@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,11 +22,13 @@ import (
 type object = map[string]any
 type Codex struct {
 	*Client
-	catalog  modelCatalog
-	mu       sync.Mutex
-	sessions map[string]codexSettings
-	turns    map[string]*activeTurn
-	stored   func(string) []p.SessionConfigOption
+	shared      bool
+	desktopMeta map[string]threadData
+	catalog     modelCatalog
+	mu          sync.Mutex
+	sessions    map[string]codexSettings
+	turns       map[string]*activeTurn
+	stored      func(string) []p.SessionConfigOption
 }
 
 func codexHome(env map[string]string) string {
@@ -110,7 +113,7 @@ func (c *Codex) Start(ctx context.Context) error {
 	if err != nil || json.Unmarshal(data, &schema) != nil || schema.Properties["serviceTierForTurn"] == nil {
 		return errors.New("missing per-turn service tier support")
 	}
-	c.transport = NewTransport(c.cfg.Command, []string{"app-server"}, c.cfg.CWD, c.cfg.Env)
+	c.transport = NewTransport(c.cfg.Command, []string{"app-server", "-c", "thread_unload_delay_secs=0"}, c.cfg.CWD, c.cfg.Env)
 	c.transport.maxFrame = 64 << 20
 	if err = c.transport.Start(ctx); err != nil {
 		return err
@@ -123,6 +126,57 @@ func (c *Codex) Start(ctx context.Context) error {
 		c.transport.Stop()
 		return err
 	}
+	c.listen()
+	return nil
+}
+
+// StartShared attaches to the already initialized desktop connection. The
+// wrapper relays only our responses and duplicates live notifications.
+func (c *Codex) StartShared(ctx context.Context, conn net.Conn) error {
+	c.shared = true
+	c.desktopMeta = make(map[string]threadData)
+	t := NewTransport("", nil, "", nil)
+	t.stdin, t.stdout = conn, conn
+	t.sharedHandler = func(msg *IncomingMessage) {
+		if msg.IsRequest() {
+			c.request(msg)
+		} else {
+			c.notification(&Notification{Method: msg.Method, Params: msg.Params})
+		}
+	}
+	t.maxFrame = 64 << 20
+	c.transport = t
+	go func() {
+		t.readLoop()
+		conn.Close()
+		t.markExited(errors.New("desktop connection closed"))
+	}()
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	if _, err := t.Call(ctx, "thread/loaded/list", object{}); err != nil {
+		conn.Close()
+		return err
+	}
+	c.listen()
+	return nil
+}
+
+func (c *Codex) Shared() bool { return c.shared }
+func (c *Codex) CanAttach() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shared || len(c.turns) != 0 {
+		return false
+	}
+	for _, s := range c.sessions {
+		if !s.needsResume {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Codex) listen() {
 	c.loopsWG.Add(2)
 	go func() {
 		defer c.loopsWG.Done()
@@ -137,13 +191,12 @@ func (c *Codex) Start(ctx context.Context) error {
 		}
 	}()
 	go func() { c.loopsWG.Wait(); c.closeEvents() }()
-	return nil
 }
 
 type threadData struct {
-	ID, CWD, Preview, Name, Model string
-	UpdatedAt                     int64
-	Turns                         []nativeTurn
+	ID, CWD, Preview, Name, Model, ReasoningEffort, HistoryMode string
+	UpdatedAt                                                   int64
+	Turns                                                       []nativeTurn
 }
 
 type threadResult struct {
@@ -172,19 +225,8 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	cwd = resolved
 	if id != "" {
 		c.mu.Lock()
-		_, busy := c.turns[id]
 		existing, loaded := c.sessions[id]
 		c.mu.Unlock()
-		if busy {
-			raw, err := c.transport.Call(ctx, "thread/read", object{"threadId": id, "includeTurns": true})
-			if err != nil {
-				return r, nil, err
-			}
-			if json.Unmarshal(raw, &r) != nil || r.Thread.ID != id {
-				return r, nil, errors.New("invalid active thread")
-			}
-			return r, existing.options(), nil
-		}
 		if loaded && mode == "" {
 			mode = existing.mode
 		}
@@ -192,7 +234,7 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	if !domain.IsNonDefaultMode(mode) {
 		mode = "read-only"
 	}
-	s := codexSettings{}
+	s := codexSettings{cwd: cwd, needsResume: id != ""}
 	if err := s.set("mode", mode); err != nil {
 		return r, nil, err
 	}
@@ -204,9 +246,9 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	}
 	method := "thread/start"
 	if id != "" {
-		method = "thread/resume"
-		params["threadId"] = id
-		params["excludeTurns"] = !includeTurns
+		// Opening history must never acquire the desktop's writer lease.
+		method = "thread/read"
+		params = object{"threadId": id, "includeTurns": includeTurns}
 	}
 	raw, err := c.transport.Call(ctx, method, params)
 	if err != nil {
@@ -219,7 +261,7 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 		return r, nil, errors.New("unexpected Codex thread")
 	}
 	s.model = first(r.Model, r.Thread.Model)
-	s.effort = r.ReasoningEffort
+	s.effort = first(r.ReasoningEffort, r.Thread.ReasoningEffort)
 	s.fast = r.ServiceTier == "priority" || r.ServiceTier == "fast" || (r.ServiceTier != "" && r.ServiceTier == s.selected().Fast)
 	if id != "" && c.stored != nil {
 		for _, o := range c.stored(id) {
@@ -248,6 +290,10 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	}
 	s.normalize()
 	c.mu.Lock()
+	if existing, ok := c.sessions[r.Thread.ID]; ok {
+		// A refresh can race a send or a settings change.
+		s = existing
+	}
 	c.sessions[r.Thread.ID] = s
 	c.mu.Unlock()
 	return r, s.options(), nil
@@ -270,7 +316,7 @@ func (c *Codex) LoadSessionScoped(ctx context.Context, id, cwd, mode, model stri
 	replay := NewClient(c.cfg)
 	replay.startLoadCapture(id)
 	turns := r.Thread.Turns
-	if r.TurnsBackwardsCursor != "" || r.ItemsBackwardsCursor != "" {
+	if r.Thread.HistoryMode == "paginated" || r.TurnsBackwardsCursor != "" || r.ItemsBackwardsCursor != "" {
 		turns, err = c.history(ctx, id)
 		if err != nil {
 			return p.LoadSessionResponse{}, nil, err
@@ -311,6 +357,11 @@ func (c *Codex) ListSessions(ctx context.Context, cwd string) ([]domain.SessionS
 			return nil, err
 		}
 		for _, t := range page.Data {
+			if c.shared {
+				c.mu.Lock()
+				c.desktopMeta[t.ID] = threadData{CWD: t.CWD, Name: first(t.Name, t.Preview)}
+				c.mu.Unlock()
+			}
 			result = append(result, domain.SessionSummary{SessionID: t.ID, Title: first(t.Name, t.Preview), CWD: t.CWD, Runtime: "codex", UpdatedAt: time.Unix(t.UpdatedAt, 0).UTC()})
 		}
 		if page.NextCursor == "" || params["cursor"] == page.NextCursor {

@@ -118,6 +118,9 @@ func TestCodexResumeAndTurn(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	sent := make(chan object, 1)
+	released := make(chan object, 2)
+	resumes := make(chan object, 4)
+	busy := true
 	go func() {
 		scanner := bufio.NewScanner(in)
 		for scanner.Scan() {
@@ -131,14 +134,25 @@ func TestCodexResumeAndTurn(t *testing.T) {
 			switch req.Method {
 			case "model/list":
 				result = object{"data": []object{{"model": "basic"}, {"model": "future", "serviceTiers": []object{{"id": "priority"}}}}}
+			case "thread/read":
+				result = object{"thread": object{"id": id, "model": "basic", "historyMode": "paginated"}}
 			case "thread/resume":
-				result = object{"thread": object{"id": id}, "model": "basic", "turnsBackwardsCursor": "anchor"}
+				resumes <- params
+				if busy {
+					busy = false
+					out.Write(append(encode(object{"id": req.ID, "error": object{"code": -32000, "message": "thread already has an active writer"}}), '\n'))
+					continue
+				}
+				result = object{"thread": object{"id": id}}
 			case "thread/turns/list":
 				if params["cursor"] == nil {
 					result = object{"data": []object{{"items": []object{{"id": "u", "type": "userMessage", "content": []object{{"type": "text", "text": "question"}}}}}}, "nextCursor": "older"}
 				} else {
 					result = object{"data": []object{{"items": []object{{"id": "a", "type": "agentMessage", "text": "answer"}}}}}
 				}
+			case "thread/unsubscribe":
+				released <- params
+				result = object{"status": "unsubscribed"}
 			case "turn/start":
 				sent <- params
 				result = object{"turn": object{"id": "turn"}}
@@ -157,9 +171,19 @@ func TestCodexResumeAndTurn(t *testing.T) {
 	require.Equal(t, "answer", history[1].MessagePart.App.Delta)
 	require.Equal(t, "off", r.ConfigOptions[3].CurrentValue)
 	require.NoError(t, c.SetConfigOption(ctx, id, "model", "future"))
+	require.Empty(t, resumes)
+	_, _, err = c.Prompt(ctx, id, []domain.ContentBlock{{Type: "text", Text: "blocked"}})
+	require.ErrorContains(t, err, "already has an active writer")
+	require.Equal(t, true, (<-resumes)["excludeTurns"])
+	require.Empty(t, sent)
+	_, history, err = c.LoadSessionScoped(ctx, id, t.TempDir(), "", "")
+	require.NoError(t, err)
+	require.Len(t, history, 2)
+	require.Empty(t, resumes)
 	reason, _, err := c.Prompt(ctx, id, []domain.ContentBlock{{Type: "text", Text: "hello"}})
 	require.NoError(t, err)
 	require.Equal(t, "end_turn", reason)
+	require.Equal(t, id, (<-released)["threadId"])
 	params := <-sent
 	require.Equal(t, "priority", params["serviceTierForTurn"])
 	require.Equal(t, "future", params["model"])

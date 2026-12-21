@@ -59,6 +59,9 @@ type Service struct {
 	statusMu      sync.RWMutex
 	sessionStatus map[string]domain.SessionStatus
 
+	promptMu sync.Mutex
+	prompts  map[string]*promptQueue
+
 	mutationMu    sync.Mutex
 	sessionMutate map[string]*sync.Mutex
 }
@@ -89,6 +92,7 @@ func New(cfg Config) *Service {
 		cancel:               cancel,
 		sessionCWD:           sessionCWD,
 		sessionStatus:        sessionStatus,
+		prompts:              make(map[string]*promptQueue),
 		sessionMutate:        make(map[string]*sync.Mutex),
 	}
 }

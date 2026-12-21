@@ -232,6 +232,11 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
     super.onInit();
     WidgetsBinding.instance.addObserver(this);
     _subscribeToMachineCatalog();
+    _wsRepo.activeSessionIdsListenable.addListener(_onConnectionsChanged);
+    _connected = _wsRepo.activeSessionIdsListenable.value;
+    for (final id in _connected) {
+      unawaited(_eventRepo.syncSessionCatalog(id));
+    }
     unawaited(_loadMachines());
     _subscribeToMachineStatus();
     _takeovers = _wsRepo.takeovers.listen(_onTakeover);
@@ -330,6 +335,7 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
       timer.cancel();
     }
     WidgetsBinding.instance.removeObserver(this);
+    _wsRepo.activeSessionIdsListenable.removeListener(_onConnectionsChanged);
     _machineStatusSub?.cancel();
     if (_machinesListener != null) {
       _machineRepo.machinesListenable.removeListener(_machinesListener!);
@@ -441,6 +447,19 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
 
   void _handleMachineCatalogChanged() {
     _connectKnownMachines();
+  }
+
+  Set<String> _connected = const {};
+
+  // Pairing and manual attachment can open sessions outside the shell.
+  // The coordinator shares any recovery already running for this machine.
+  void _onConnectionsChanged() {
+    final next = _wsRepo.activeSessionIdsListenable.value;
+    final added = next.difference(_connected);
+    _connected = next;
+    for (final id in added) {
+      unawaited(_recover(id));
+    }
   }
 
   void _connectKnownMachines() {

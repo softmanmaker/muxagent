@@ -1129,6 +1129,27 @@ class EventRepository {
     }
   }
 
+  /// Discover desktop sessions even on a freshly paired phone. History is
+  /// loaded separately on demand. An omitted row never deletes local data.
+  Future<RepairStepResult> syncSessionCatalog(String machineId) async {
+    final revisions = <String, int>{
+      for (final id in sessions.keys) id: _configRevision(id),
+    };
+    try {
+      final rows = await _wsRepo.listSessions(machineId: machineId);
+      return await _mergeResolvedSessions(
+        machineId,
+        rows,
+        revisions,
+        fromCatalog: true,
+      );
+    } catch (e) {
+      debugPrint('[EventRepo] session.list failed: $e');
+      final fallback = await syncKnownSessions(machineId);
+      return RepairStepResult.failure(e, changed: fallback.changed);
+    }
+  }
+
   /// Refresh daemon-known metadata for sessions already associated with
   /// [machineId]. This is an explicit session lookup only.
   Future<RepairStepResult> syncKnownSessions(String machineId) async {
@@ -1198,6 +1219,7 @@ class EventRepository {
     bool mergeConfigSnapshot = true,
     bool mergeCwd = true,
     bool insertMissing = true,
+    bool fromCatalog = false,
   }) async {
     var changed = false;
     for (final item in resolvedSessions) {
@@ -1205,11 +1227,23 @@ class EventRepository {
           ? item.runtime.trim()
           : (runtimeFallback ?? '').trim();
       final existing = sessions[item.sessionId];
+      if (item.sessionId.trim().isEmpty ||
+          (existing != null &&
+              existing.machineId.isNotEmpty &&
+              existing.machineId != machineId)) {
+        continue;
+      }
+      if (fromCatalog && existing == null && item.cwd.trim().isEmpty) continue;
       if (existing == null && (!insertMissing || runtime.isEmpty)) {
         continue;
       }
 
-      final updatedAt = item.updatedAt ?? DateTime.now();
+      final updatedAt = item.updatedAt ?? existing?.updatedAt ?? DateTime.now();
+      if (fromCatalog &&
+          existing != null &&
+          updatedAt.isBefore(existing.updatedAt)) {
+        continue;
+      }
       final nextSnapshot = item.configSnapshot;
       final hasSnapshot =
           mergeConfigSnapshot &&
@@ -1219,6 +1253,7 @@ class EventRepository {
       if (existing == null) {
         final session = AgentSession(
           id: item.sessionId,
+          isRead: fromCatalog && item.status == SessionStatus.idle,
           title: item.title,
           status: mergeStatus ? item.status : SessionStatus.idle,
           machineId: machineId,
@@ -1270,6 +1305,9 @@ class EventRepository {
         dirty = true;
       }
       if (updatedAt.isAfter(existing.updatedAt)) {
+        if (fromCatalog) {
+          await _chatCacheRepo?.markSessionCacheStale(existing.id);
+        }
         existing.updatedAt = updatedAt;
         dirty = true;
       }
