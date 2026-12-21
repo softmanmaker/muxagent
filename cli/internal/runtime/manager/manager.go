@@ -2055,3 +2055,24 @@ func (m *Manager) attachDesktop(ctx context.Context, rt *managedRuntime) {
 	rt.client = shared
 	go m.forwardEvents(shared.Events())
 }
+
+// DesktopStatus reports a completed IPC handshake, never just a socket file.
+func (m *Manager) DesktopStatus() string {
+	if m == nil {
+		return "unavailable"
+	}
+	m.mu.RLock()
+	rt := m.runtimes[config.RuntimeCodex]
+	m.mu.RUnlock()
+	if rt == nil || config.IsRuntimeCommandOverridden(config.RuntimeCodex) {
+		return "disabled"
+	}
+	if !rt.mu.TryLock() {
+		return "checking"
+	}
+	defer rt.mu.Unlock()
+	if native, ok := rt.client.(*acp.Codex); ok && native.Shared() && native.IsAlive() {
+		return "shared"
+	}
+	return "not attached"
+}

@@ -45,11 +45,21 @@ func TestBridgeRouting(t *testing.T) {
 }
 
 func TestServerInvocation(t *testing.T) {
-	for _, args := range [][]string{{"app-server"}, {"app-server", "--stdio"}, {"app-server", "--listen", "stdio://"}} {
-		require.True(t, isServer(args))
+	for _, args := range [][]string{{"-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled", "-c", "features.statsig_gates=true"}, {"--enable", "respect_system_proxy", "--config=x=true", "app-server"}, {"app-server"}, {"app-server", "--stdio"}, {"app-server", "--listen", "stdio://"}} {
+		shared, err := classify(args)
+		require.NoError(t, err)
+		require.True(t, shared)
 	}
-	for _, args := range [][]string{{"--version"}, {"app-server", "daemon"}, {"app-server", "generate-json-schema"}, {"app-server", "--print-startup-config"}, {"app-server", "--listen", "ws://localhost:1"}} {
-		require.False(t, isServer(args))
+	for _, args := range [][]string{{"-c", "app-server", "exec-server"}, {"exec", "app-server"}, {"-c", "x=true", "app-server", "proxy"}, {"--version"}, {"app-server", "daemon"}, {"app-server", "generate-json-schema"}, {"app-server", "--print-startup-config"}, {"app-server", "--listen", "ws://localhost:1"}} {
+		shared, _ := classify(args)
+		require.False(t, shared)
+	}
+}
+
+func TestRejectNetworkListenWithGlobalOptions(t *testing.T) {
+	for _, args := range [][]string{{"-c", "x=true", "app-server", "--listen=ws://127.0.0.1:2345"}, {"--enable", "x", "app-server", "--listen", "ws://0.0.0.0:0"}} {
+		_, err := classify(args)
+		require.ErrorContains(t, err, "requires stdio")
 	}
 }
 

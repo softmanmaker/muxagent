@@ -55,7 +55,7 @@ type relayAdapter struct {
 	client       *relayws.Client
 	keyring      *keyring.Manager
 	relayHTTPURL string
-	accessToken  string
+	accessToken  func() string
 }
 
 func New(relayURL string) *Daemon {
@@ -147,7 +147,7 @@ func (d *Daemon) Start() error {
 			transport = d.relay.Transport()
 		}
 		control.WriteJSON(w, http.StatusOK, map[string]string{
-			"transport": transport, "phone_state": state,
+			"transport": transport, "phone_state": state, "codex_desktop": d.rt.DesktopStatus(),
 			"status":      "ok",
 			"instance_id": d.instanceID,
 		})
@@ -223,7 +223,11 @@ func (d *Daemon) configureRelayClient(
 		return machineID, nil
 	}
 	fingerprint := crypto.HashKeyFingerprint(machineSignPub)
-	accessToken := crypto.BuildMachineAccessToken(creds.MasterID, creds.MachineID, fingerprint, machineSignPriv, 5*time.Minute)
+	// Keyring sync runs on every reconnect, potentially days after startup.
+	masterID := creds.MasterID
+	accessToken := func() string {
+		return crypto.BuildMachineAccessToken(masterID, machineID, fingerprint, machineSignPriv, 5*time.Minute)
+	}
 
 	keyringMgr := keyring.NewManager(creds.Keyring)
 	relayHTTPURL := relayws.HTTPURLFromWS(d.relayURL)
@@ -276,7 +280,7 @@ func (d *Daemon) syncRelayKeyring(ctx context.Context, adapter *relayAdapter) {
 	}
 	syncCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := adapter.keyring.Sync(syncCtx, adapter.relayHTTPURL, adapter.accessToken); err != nil && ctx.Err() == nil {
+	if err := adapter.keyring.Sync(syncCtx, adapter.relayHTTPURL, adapter.accessToken()); err != nil && ctx.Err() == nil {
 		log.Printf("Relay keyring sync failed: %v", err)
 	}
 }

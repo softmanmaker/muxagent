@@ -239,7 +239,7 @@ func (b *bridge) attach(conn net.Conn) {
 	_ = scan(conn, func(line []byte) error { return b.upstream(p, line) })
 }
 
-func serve(ctx context.Context, l net.Listener, input io.WriteCloser, output io.Reader, guiIn io.Reader, guiOut io.Writer) error {
+func serve(ctx context.Context, l net.Listener, input io.WriteCloser, output io.Reader, guiIn io.Reader, guiOut io.Writer, onReady func(context.Context)) error {
 	defer l.Close()
 	defer input.Close()
 	b := &bridge{input: input, desktop: guiOut, prefix: "mux-" + uuid.NewString() + "/", active: map[string][]byte{}, approvals: map[string][]byte{}}
@@ -273,6 +273,11 @@ func serve(ctx context.Context, l net.Listener, input io.WriteCloser, output io.
 		return err
 	case <-ready:
 	}
+	if onReady != nil {
+		watchCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go onReady(watchCtx)
+	}
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -290,7 +295,7 @@ func serve(ctx context.Context, l net.Listener, input io.WriteCloser, output io.
 	}
 }
 
-func Run(ctx context.Context, cli string, args []string) error {
+func Run(ctx context.Context, cli string, args []string, onReady func(context.Context)) error {
 	if !filepath.IsAbs(cli) {
 		return errors.New("expected absolute path to Codex CLI")
 	}
@@ -306,12 +311,11 @@ func Run(ctx context.Context, cli string, args []string) error {
 	os.Unsetenv("CODEX_CLI_PATH")
 	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.Stderr = os.Stderr
-	for i, arg := range args {
-		if len(args) > 0 && args[0] == "app-server" && ((arg == "--listen" && (i+1 == len(args) || args[i+1] != "stdio://")) || (strings.HasPrefix(arg, "--listen=") && arg != "--listen=stdio://")) {
-			return errors.New("shared Codex requires stdio")
-		}
+	shared, err := classify(args)
+	if err != nil {
+		return err
 	}
-	if !isServer(args) {
+	if !shared {
 		cmd.Stdin, cmd.Stdout = os.Stdin, os.Stdout
 		return cmd.Run()
 	}
@@ -337,7 +341,7 @@ func Run(ctx context.Context, cli string, args []string) error {
 	if err = cmd.Start(); err != nil {
 		return err
 	}
-	err = serve(ctx, l, input, output, os.Stdin, os.Stdout)
+	err = serve(ctx, l, input, output, os.Stdin, os.Stdout, onReady)
 	timer := time.AfterFunc(3*time.Second, func() { _ = cmd.Process.Kill() })
 	defer timer.Stop()
 	wait := cmd.Wait()
@@ -347,22 +351,34 @@ func Run(ctx context.Context, cli string, args []string) error {
 	return wait
 }
 
-func isServer(args []string) bool {
-	if len(args) == 0 || args[0] != "app-server" {
-		return false
-	}
-	for i, arg := range args {
+// Desktop can place global Codex options on either side of app-server.
+// Consume option values so a prompt or config value cannot select a command.
+func classify(args []string) (bool, error) {
+	server := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		switch arg {
-		case "generate-json-schema", "generate-ts", "proxy", "daemon", "--help", "-h", "--print-startup-config":
-			return false
+		case "-c", "--config", "--enable", "--disable", "-C", "--cd", "--profile", "-p", "--log-dir", "--startup-client-info", "--cloud-skills-snapshot", "--code-mode-host":
+			i++
 		case "--listen":
-			if i+1 >= len(args) || args[i+1] != "stdio://" {
-				return false
+			if server && (i+1 >= len(args) || args[i+1] != "stdio://") {
+				return false, errors.New("shared Codex requires stdio")
 			}
-		}
-		if strings.HasPrefix(arg, "--listen=") && arg != "--listen=stdio://" {
-			return false
+			i++
+		case "--", "--help", "-h", "--version", "-V", "--print-startup-config":
+			return false, nil
+		default:
+			if strings.HasPrefix(arg, "-") {
+				if server && strings.HasPrefix(arg, "--listen=") && arg != "--listen=stdio://" {
+					return false, errors.New("shared Codex requires stdio")
+				}
+				continue
+			}
+			if server || arg != "app-server" {
+				return false, nil
+			}
+			server = true
 		}
 	}
-	return true
+	return server, nil
 }

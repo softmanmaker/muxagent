@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/auth"
@@ -196,10 +195,4 @@ func probeDaemonState(state config.DaemonState) error {
 	return nil
 }
 
-func isPIDAlive(pid int) bool {
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	return process.Signal(syscall.Signal(0)) == nil
-}
+func isPIDAlive(pid int) bool { return config.ProcessAlive(pid) }

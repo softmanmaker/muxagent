@@ -72,7 +72,7 @@ Code, Codex, Gemini CLI, GitHub Copilot, OpenCode, and Goose.
 
 ### Share a Codex Desktop session
 
-Start the paired MuxAgent daemon. Quit the existing Codex Desktop application
+Quit the existing Codex Desktop application
 after its current work finishes. Launch a new instance through the command below.
 The override applies only to that launch. A normal launch restores standalone
 behavior. No global PATH, registry or launchd changes are needed.
@@ -88,6 +88,11 @@ muxagent codex-desktop --cli "C:\Codex\resources\codex.exe" -- "C:\Codex\Codex.e
 ```sh
 muxagent codex-desktop --cli /opt/codex/resources/codex -- /opt/codex/Codex
 ```
+
+Once the desktop initializes, the bridge starts or reuses the daemon.
+Run `muxagent daemon status` and look for `Codex Desktop: shared`.
+The bridge restarts a crashed daemon while the desktop is open. Running
+`muxagent daemon stop` stops automatic recovery for this launch.
 
 The desktop build must honor `CODEX_CLI_PATH` and launch its app-server over
 stdio. A standalone terminal session or a GUI already running outside the

@@ -66,7 +66,9 @@ func newEnsureCmd() *cobra.Command {
 				return fmt.Errorf("start daemon process: %w", err)
 			}
 			childPID := child.Process.Pid
-			_ = child.Process.Release()
+			// Desktop bridges may outlive the daemon. Reap exited children so
+			// a zombie PID cannot prevent the watcher from recovering.
+			go func() { _ = child.Wait() }()
 
 			state, err := waitForDaemonReady(childPID, 10*time.Second)
 			if err != nil {

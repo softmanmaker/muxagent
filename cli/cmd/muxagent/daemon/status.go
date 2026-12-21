@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"syscall"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
@@ -54,6 +53,7 @@ func newStatusCmd() *cobra.Command {
 
 			var health struct {
 				Transport  string `json:"transport"`
+				Desktop    string `json:"codex_desktop"`
 				PhoneState string `json:"phone_state"`
 			}
 			_ = json.NewDecoder(resp.Body).Decode(&health)
@@ -68,6 +68,9 @@ func newStatusCmd() *cobra.Command {
 
 			fmt.Fprintln(cmd.OutOrStdout(), "Daemon is running")
 			fmt.Fprintf(cmd.OutOrStdout(), "  Address: %s\n", state.Address)
+			if health.Desktop != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  Codex Desktop: %s\n", health.Desktop)
+			}
 			if health.PhoneState != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Phone state: %s\n", health.PhoneState)
 			}
@@ -88,14 +91,7 @@ func newStatusCmd() *cobra.Command {
 	}
 }
 
-func isProcessAlive(pid int) bool {
-	process, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = process.Signal(syscall.Signal(0))
-	return err == nil
-}
+func isProcessAlive(pid int) bool { return config.ProcessAlive(pid) }
 
 func formatDuration(d time.Duration) string {
 	days := int(d.Hours() / 24)
