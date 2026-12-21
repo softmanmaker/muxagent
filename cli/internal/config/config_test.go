@@ -614,23 +614,15 @@ func TestLoadEffective_ValidatesRelaySigningPublicKeyFormat(t *testing.T) {
 	home := t.TempDir()
 	testhome.Set(t, home)
 
-	cwd := t.TempDir()
-	prevWD, err := os.Getwd()
+	t.Chdir(t.TempDir())
+	t.Setenv("MUXAGENT_RELAY_SIGNING_PUBLIC_KEY", "")
+	configPath, err := UserConfigPath()
 	if err != nil {
-		t.Fatalf("Getwd: %v", err)
+		t.Fatal(err)
 	}
-	if err := os.Chdir(cwd); err != nil {
-		t.Fatalf("Chdir: %v", err)
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = os.Chdir(prevWD)
-	})
-
-	projectDir := filepath.Join(cwd, ".muxagent")
-	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	configPath := filepath.Join(projectDir, "config.json")
 	payload := `{"relay_signing_public_key":"bad-base64"}`
 	if err := os.WriteFile(configPath, []byte(payload), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
@@ -650,5 +642,60 @@ func assertDirPerm(t *testing.T, path string, want os.FileMode) {
 	}
 	if got := info.Mode().Perm(); got != want {
 		t.Fatalf("permissions for %q = %04o, want %04o", path, got, want)
+	}
+}
+
+func TestRelaySourcesAcrossLaunchDirectories(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	t.Setenv("MUXAGENT_RELAY_URL", "")
+	t.Setenv("MUXAGENT_RELAY_SIGNING_PUBLIC_KEY", "")
+	t.Chdir(t.TempDir())
+	user, err := UserConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	portable := filepath.Join(t.TempDir(), "config.json")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(wantURL, key, source, keySource string) Config {
+		t.Helper()
+		cfg, sources, err := loadEffectiveAt(portable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.RelayURL != wantURL || cfg.RelaySigningPublicKey != key || sources.URL != source || sources.SigningKey != keySource {
+			t.Fatalf("unexpected relay %q, sources %+v", cfg.RelayURL, sources)
+		}
+		return cfg
+	}
+	write(ProjectConfigPath(), `{"relay_url":"wss://project.invalid/ws","relay_signing_public_key":"invalid","runtimes":{"codex":{"command":"project-codex"}}}`)
+	check(defaultRelayURL, defaultRelaySigningPublicKey, "built-in", "built-in")
+	write(user, `{"relay_url":"wss://user.invalid/ws"}`)
+	check("wss://user.invalid/ws", defaultRelaySigningPublicKey, user, "built-in")
+	key := base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))
+	write(portable, `{"relay_url":"wss://portable.invalid/ws","relay_signing_public_key":"`+key+`","runtimes":{"codex":{"command":"ignore-me"}}}`)
+	if check("wss://portable.invalid/ws", key, portable, portable).Runtimes[RuntimeCodex].Command != "project-codex" {
+		t.Fatal("project runtime lost")
+	}
+	t.Chdir(t.TempDir())
+	if check("wss://portable.invalid/ws", key, portable, portable).Runtimes[RuntimeCodex].Command == "ignore-me" {
+		t.Fatal("portable runtime imported")
+	}
+	t.Setenv("MUXAGENT_RELAY_URL", "wss://env.invalid/ws")
+	check("wss://env.invalid/ws", key, "MUXAGENT_RELAY_URL", portable)
+	t.Setenv("MUXAGENT_RELAY_SIGNING_PUBLIC_KEY", defaultRelaySigningPublicKey)
+	check("wss://env.invalid/ws", defaultRelaySigningPublicKey, "MUXAGENT_RELAY_URL", "MUXAGENT_RELAY_SIGNING_PUBLIC_KEY")
+}
+
+func TestRelayDisplayURL(t *testing.T) {
+	if got := RelayDisplayURL("wss://user:pass@relay.invalid:443/ws?token=secret#private"); got != "wss://relay.invalid:443/ws" {
+		t.Fatal(got)
 	}
 }

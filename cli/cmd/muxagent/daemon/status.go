@@ -72,6 +72,9 @@ func newStatusCmd() *cobra.Command {
 			if health.Desktop != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Codex Desktop: %s\n", health.Desktop)
 			}
+			if state.RelayURL != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "  Relay URL: %s\n  Relay source: %s\n  Relay signing key source: %s\n", state.RelayURL, state.RelaySource, state.RelayKeySource)
+			}
 			if health.RelayState != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "  Relay: %s\n", health.RelayState)
 				if health.RelayState == "revoked" {

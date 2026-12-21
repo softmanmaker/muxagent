@@ -23,7 +23,7 @@ type daemonStartResult struct {
 // start (background) and start-sync (foreground) commands.
 func startDaemonCommon() (*daemonStartResult, error) {
 	// Load configuration
-	cfg, err := config.LoadEffective()
+	cfg, sources, err := config.LoadEffectiveWithSources()
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
 	}
@@ -58,6 +58,9 @@ func startDaemonCommon() (*daemonStartResult, error) {
 	}
 
 	state := config.DaemonState{
+		RelayURL:              config.RelayDisplayURL(cfg.RelayURL),
+		RelaySource:           sources.URL,
+		RelayKeySource:        sources.SigningKey,
 		Address:               daemonInstance.Address(),
 		PID:                   pid,
 		InstanceID:            daemonInstance.InstanceID(),

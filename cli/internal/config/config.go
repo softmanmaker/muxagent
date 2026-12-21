@@ -122,52 +122,90 @@ func load() (Config, error) {
 	return loadFile(path)
 }
 
-// LoadEffective loads config using layered priority:
-//  1. Start with built-in defaults
-//  2. Merge user config (~/.muxagent/config.json)
-//  3. Merge project config (./.muxagent/config.json)
-//  4. Re-add any missing built-in runtimes so old configs inherit newly
-//     supported runtimes by default
-//  5. Apply environment variable overrides (MUXAGENT_*)
-//
-// Each layer overrides the previous. Scalar fields use non-empty overwrite
-// semantics; file-based runtime maps replace the previous runtime set, then the
-// effective config restores any missing built-in runtimes.
-// Missing files are silently skipped; parse errors are returned.
-func LoadEffective() (Config, error) {
-	cfg := Default()
+// ExecutableConfigPath is independent of the launch directory.
+func ExecutableConfigPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(exe), "config.json"), nil
+}
 
-	// Layer 2: User config
+type RelaySources struct {
+	URL        string
+	SigningKey string
+}
+
+// LoadEffective keeps project runtime settings separate from machine pairing.
+func LoadEffective() (Config, error) {
+	cfg, _, err := LoadEffectiveWithSources()
+	return cfg, err
+}
+
+func LoadEffectiveWithSources() (Config, RelaySources, error) {
+	path, err := ExecutableConfigPath()
+	if err != nil {
+		return Config{}, RelaySources{}, err
+	}
+	return loadEffectiveAt(path)
+}
+
+func loadEffectiveAt(portablePath string) (Config, RelaySources, error) {
+	cfg := Default()
+	sources := RelaySources{URL: "built-in", SigningKey: "built-in"}
 	userPath, err := UserConfigPath()
 	if err != nil {
-		return Config{}, err
+		return Config{}, RelaySources{}, err
 	}
-	if userCfg, err := loadFile(userPath); err == nil {
-		cfg = mergeConfig(cfg, userCfg)
+	for _, path := range []string{userPath, portablePath} {
+		layer, err := loadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return Config{}, RelaySources{}, fmt.Errorf("load %s: %w", path, err)
+		}
+		if path == portablePath {
+			// An adjacent config.json may belong to another application.
+			// Never import executable commands from it.
+			layer.Runtimes = nil
+		}
+		if layer.RelayURL != "" {
+			sources.URL = path
+		}
+		if layer.RelaySigningPublicKey != "" {
+			sources.SigningKey = path
+		}
+		cfg = mergeConfig(cfg, layer)
+	}
+
+	// The working directory must not select a relay or change its trust key.
+	if project, err := loadFile(ProjectConfigPath()); err == nil {
+		cfg = mergeConfig(cfg, Config{Runtimes: project.Runtimes})
 	} else if !os.IsNotExist(err) {
-		return Config{}, err
+		return Config{}, RelaySources{}, err
 	}
 
-	// Layer 3: Project config
-	projectPath := ProjectConfigPath()
-	if projectCfg, err := loadFile(projectPath); err == nil {
-		cfg = mergeConfig(cfg, projectCfg)
-	} else if !os.IsNotExist(err) {
-		return Config{}, err
+	cfg = applyEnvOverrides(ensureDefaultRuntimes(cfg))
+	if os.Getenv("MUXAGENT_RELAY_URL") != "" {
+		sources.URL = "MUXAGENT_RELAY_URL"
 	}
-
-	// Layer 4: Ensure older config files inherit any newly added built-in
-	// runtimes, then apply environment overrides.
-	cfg = ensureDefaultRuntimes(cfg)
-
-	// Layer 5: Environment overrides
-	cfg = applyEnvOverrides(cfg)
-
+	if os.Getenv("MUXAGENT_RELAY_SIGNING_PUBLIC_KEY") != "" {
+		sources.SigningKey = "MUXAGENT_RELAY_SIGNING_PUBLIC_KEY"
+	}
 	if err := validateConfig(cfg); err != nil {
-		return Config{}, err
+		return Config{}, RelaySources{}, err
 	}
+	return cfg, sources, nil
+}
 
-	return cfg, nil
+// RelayDisplayURL excludes credentials, query parameters and fragments from daemon state.
+func RelayDisplayURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path, RawPath: u.RawPath}).String()
 }
 
 // Save writes the full config to $HOME/.muxagent/config.json as JSON and

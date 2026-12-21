@@ -19,6 +19,9 @@ import (
 const localKeyInfo = "muxagent-daemon-state-v1"
 
 type DaemonState struct {
+	RelayURL              string `json:"relay_url,omitempty"`
+	RelaySource           string `json:"relay_source,omitempty"`
+	RelayKeySource        string `json:"relay_key_source,omitempty"`
 	Address               string `json:"address"`
 	Token                 string `json:"token,omitempty"`           // Deprecated: use EncryptedToken
 	EncryptedToken        string `json:"encrypted_token,omitempty"` // SecretBox sealed

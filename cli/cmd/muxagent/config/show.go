@@ -39,6 +39,14 @@ func showConfigPaths(cmd *cobra.Command) error {
 		userStatus = "exists"
 	}
 
+	portablePath, err := cfg.ExecutableConfigPath()
+	if err != nil {
+		return err
+	}
+	portableStatus := "not found"
+	if cfg.Exists(portablePath) {
+		portableStatus = "exists"
+	}
 	projectPath := cfg.ProjectConfigPath()
 	projectStatus := "not found"
 	if cfg.Exists(projectPath) {
@@ -46,7 +54,8 @@ func showConfigPaths(cmd *cobra.Command) error {
 	}
 
 	fmt.Fprintf(cmd.OutOrStdout(), "user:    %s (%s)\n", userPath, userStatus)
-	fmt.Fprintf(cmd.OutOrStdout(), "project: %s (%s)\n", projectPath, projectStatus)
+	fmt.Fprintf(cmd.OutOrStdout(), "executable (relay only): %s (%s)\n", portablePath, portableStatus)
+	fmt.Fprintf(cmd.OutOrStdout(), "project: %s (%s) (runtimes only)\n", projectPath, projectStatus)
 	return nil
 }
 
