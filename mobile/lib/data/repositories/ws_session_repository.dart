@@ -16,6 +16,7 @@ import '../services/ws/rpc_result_mapper.dart';
 import '../services/ws/relay_ws_client.dart';
 import '../services/ws/ws_types.dart';
 import 'session_manager.dart';
+import 'history_pages.dart';
 
 enum ReplayResyncStatus { ok, gap, reset }
 
@@ -147,18 +148,45 @@ class WsSessionRepository {
     String? permissionMode,
     String? model,
   }) async {
-    return _relay.callRpcDecoded(
+    final first = await _relay.callRpcDecoded(
       machineId: machineId,
       method: 'session.load',
-      params: RpcSessionLoadParamsDto(
-        sessionId: sessionId,
-        cwd: cwd,
-        runtime: runtime,
-        permissionMode: permissionMode,
-        model: model,
-      ).toJson(),
-      decode: AppSessionLoadResponseDto.fromJson,
+      params: {
+        ...RpcSessionLoadParamsDto(
+          sessionId: sessionId,
+          cwd: cwd,
+          runtime: runtime,
+          permissionMode: permissionMode,
+          model: model,
+        ).toJson(),
+        'historyPages': true,
+      },
+      decode: (data) => data,
     );
+    final result = await readHistoryPages(
+      first,
+      (token, offset) => _relay.callRpcDecoded(
+        machineId: machineId,
+        method: 'session.historyPage',
+        params: {'token': token, 'offset': offset},
+        decode: (data) => data,
+      ),
+    );
+    return AppSessionLoadResponseDto.fromJson(result);
+  }
+
+  Future<void> deleteSession({
+    required String machineId,
+    required String sessionId,
+    required String runtime,
+  }) async {
+    final deleted = await _relay.callRpcDecoded(
+      machineId: machineId,
+      method: 'session.delete',
+      params: {'sessionId': sessionId, 'runtime': runtime},
+      decode: (data) => data['deleted'] == true,
+    );
+    if (!deleted) throw StateError('Deletion was not confirmed');
   }
 
   Future<AppSessionAttachResponseDto> attachSession({
@@ -382,12 +410,18 @@ class WsSessionRepository {
 
   Future<List<ResolvedSessionSnapshot>> listSessions({
     required String machineId,
+    Set<String>? removed,
   }) async {
     final response = await _relay.callRpcDecoded(
       machineId: machineId,
       method: 'session.list',
       params: const {'limit': 0},
-      decode: RpcSessionResolveResponseDto.fromJson,
+      decode: (data) {
+        removed?.addAll(
+          (data['removed'] as List? ?? const []).whereType<String>(),
+        );
+        return RpcSessionResolveResponseDto.fromJson(data);
+      },
     );
     return RpcResultMapper.toResolvedSessions(response.sessions);
   }

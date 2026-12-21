@@ -258,6 +258,10 @@ func (c *Codex) notification(n *Notification) {
 		return
 	}
 	id := e.ThreadID
+	if (n.Method == "thread/archived" || n.Method == "thread/unarchived") && id != "" {
+		c.emit(appwire.Event{Type: appwire.EventSessionCatalogChanged, SessionID: id, At: time.Now()})
+		return
+	}
 	if n.Method == "serverRequest/resolved" || n.Method == "muxagent/approvalResolved" {
 		c.desktopReplied((&IncomingMessage{ID: e.RequestID}).IDString())
 		return

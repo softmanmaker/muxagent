@@ -42,6 +42,7 @@ enum EventType {
   reasoning('reasoning'),
   approvalRequested('approval.requested'),
   approvalReplied('approval.replied'),
+  sessionCatalogChanged('session.catalogChanged'),
   sessionStatus('session.status'),
   runFailed('run.failed'),
   runFinished('run.finished'),

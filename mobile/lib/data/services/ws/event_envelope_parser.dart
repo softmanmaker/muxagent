@@ -122,6 +122,13 @@ class EventEnvelopeParser {
         PlanEventEnvelopeDto.fromJson(payload),
         machineId,
       ),
+      EventType.sessionCatalogChanged => AgentEvent(
+        type: eventType,
+        seq: payload['seq'] as int,
+        sessionId: payload['sessionId'] as String?,
+        machineId: machineId,
+        at: DateTime.tryParse(payload['at'] as String? ?? '') ?? DateTime.now(),
+      ),
       EventType.sessionStatus => LifecycleEventMapper.mapSessionStatusEnvelope(
         SessionStatusEventEnvelopeDto.fromJson(payload),
         machineId,

@@ -32,6 +32,17 @@ class _NoopRelayWsClient extends RelayWsClient {
 class _FakeWsSessionRepository extends WsSessionRepository {
   final relayConnectedValue = true.obs;
   final connectionStateValue = ConnState.connected.obs;
+  String? deleted;
+  @override
+  Future<void> deleteSession({
+    required String machineId,
+    required String sessionId,
+    required String runtime,
+  }) async {
+    deleted = sessionId;
+    throw StateError('offline');
+  }
+
   final ValueNotifier<Set<String>> _activeSessionIdsNotifier;
   final Set<String> _activeIds;
 
@@ -185,6 +196,29 @@ void main() {
       expect(shell.isClosed, isTrue);
     });
 
+    testWidgets(
+      'swipe reveals delete only for idle sessions and failed delete keeps the row',
+      (tester) async {
+        await tester.pumpWidget(
+          localizedTestApp(child: const Scaffold(body: HistoryTab())),
+        );
+        await tester.pump();
+        final title = find.text('History session');
+        await tester.drag(title, const Offset(-150, 0));
+        await tester.pumpAndSettle();
+        expect(wsRepo.deleted, isNull);
+        await tester.tap(find.byType(FilledButton).hitTestable());
+        await tester.pumpAndSettle();
+        expect(wsRepo.deleted, 'session-2');
+        expect(title, findsOneWidget);
+        eventRepo.sessions['session-2']!.status = SessionStatus.running;
+        history.setMachineFilter(null);
+        await tester.pumpAndSettle();
+        await tester.drag(title, const Offset(-150, 0));
+        await tester.pumpAndSettle();
+        expect(find.byType(FilledButton).hitTestable(), findsNothing);
+      },
+    );
     testWidgets('background cancels pending retries', (tester) async {
       await machineRepo.saveMachine(_buildMachine('machine-2'));
       await tester.pump();

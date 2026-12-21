@@ -294,6 +294,7 @@ type ResolvedSession struct {
 }
 
 type SessionResolveResult struct {
+	Removed  []string          `json:"removed,omitempty"`
 	Sessions []ResolvedSession `json:"sessions"`
 }
 

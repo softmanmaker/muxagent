@@ -59,6 +59,7 @@ type Service struct {
 	statusMu      sync.RWMutex
 	sessionStatus map[string]domain.SessionStatus
 
+	deleting map[string]bool
 	promptMu sync.Mutex
 	prompts  map[string]*promptQueue
 

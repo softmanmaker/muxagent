@@ -49,7 +49,8 @@ type RuntimeInfo struct {
 }
 
 type Manager struct {
-	cfg config.Config
+	cfg       config.Config
+	catalogMu sync.Mutex
 
 	mu             sync.RWMutex
 	runtimes       map[config.RuntimeID]*managedRuntime
@@ -419,6 +420,10 @@ func (m *Manager) listSessionsForRuntime(
 	if rid == "" {
 		return nil, nil
 	}
+	if rid == config.RuntimeCodex {
+		m.catalogMu.Lock()
+		defer m.catalogMu.Unlock()
+	}
 	client, _, err := m.ensureRuntime(ctx, string(rid), "")
 	if err != nil {
 		snapshots := m.snapshotRuntimeSessionSummaries(rid)
@@ -430,7 +435,7 @@ func (m *Manager) listSessionsForRuntime(
 
 	sessions, err := client.ListSessions(ctx, "")
 	if err == nil {
-		return m.mergeListedSessionsWithSnapshots(sessions, rid), nil
+		return m.catalogResult(ctx, client, sessions, rid), nil
 	}
 	if isSessionListUnsupported(err) {
 		return m.snapshotRuntimeSessionSummaries(rid), nil
@@ -467,7 +472,7 @@ func (m *Manager) listSessionsForRuntime(
 		}
 		return nil, err
 	}
-	return m.mergeListedSessionsWithSnapshots(sessions, rid), nil
+	return m.catalogResult(ctx, client, sessions, rid), nil
 }
 
 func (m *Manager) resolveSessionsForRuntime(
@@ -477,6 +482,10 @@ func (m *Manager) resolveSessionsForRuntime(
 ) ([]domain.SessionSummary, error) {
 	if rid == "" || len(sessionIDs) == 0 {
 		return nil, nil
+	}
+	if rid == config.RuntimeCodex {
+		m.catalogMu.Lock()
+		defer m.catalogMu.Unlock()
 	}
 	client, _, err := m.ensureRuntime(ctx, string(rid), "")
 	if err != nil {
@@ -930,10 +939,19 @@ func (m *Manager) applyStoredSessionSnapshots(
 	sessions []domain.SessionSummary,
 	rid config.RuntimeID,
 ) []domain.SessionSummary {
-	for i := range sessions {
-		sessions[i] = m.applyStoredSessionSnapshot(sessions[i], rid)
+	out := sessions[:0]
+	for _, row := range sessions {
+		if m.snapshotStore != nil {
+			if prior, ok := m.snapshotStore.Get(string(rid), row.SessionID); ok && prior.Removed {
+				// Only the native unarchived catalog can restore an archived Codex thread.
+				if rid != config.RuntimeCodex || m.snapshotStore.markRemoved(string(rid), row.SessionID, false) != nil {
+					continue
+				}
+			}
+		}
+		out = append(out, m.applyStoredSessionSnapshot(row, rid))
 	}
-	return sessions
+	return out
 }
 
 func (m *Manager) applyStoredSessionSnapshot(
@@ -1251,7 +1269,7 @@ func (m *Manager) mergeResolvedSessionsWithSnapshots(
 			continue
 		}
 		snapshot, ok := m.snapshotStore.Get(string(rid), sessionID)
-		if !ok {
+		if !ok || snapshot.Removed {
 			continue
 		}
 		supplemental = append(supplemental, m.sessionSummaryFromSnapshot(rid, sessionID, snapshot))

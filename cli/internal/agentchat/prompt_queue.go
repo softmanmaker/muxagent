@@ -20,6 +20,10 @@ func (s *Service) schedulePrompt(ctx context.Context, id string, content []domai
 	}
 	ack := appwire.AcceptedResult{Accepted: true}
 	s.promptMu.Lock()
+	if s.deleting[id] {
+		s.promptMu.Unlock()
+		return nil, "session deletion in progress"
+	}
 	q := s.prompts[id]
 	if q == nil {
 		q = &promptQueue{pending: [][]domain.ContentBlock{content}}

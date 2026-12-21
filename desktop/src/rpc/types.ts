@@ -136,6 +136,7 @@ export interface AgentChatSessionDto {
 }
 
 export interface AgentChatSessionListResult {
+  removed?: string[];
   sessions: AgentChatSessionDto[];
 }
 

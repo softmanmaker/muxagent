@@ -436,3 +436,31 @@ func (r *listingAgentRuntime) ListSessions(_ context.Context, runtimeID string, 
 	r.limit = limit
 	return r.sessions, nil
 }
+
+type deletionRuntime struct {
+	blockingPromptRuntime
+	removed string
+}
+
+func (r *deletionRuntime) DeleteSession(_ context.Context, runtime, id string) error {
+	r.removed = id
+	return nil
+}
+func TestDeleteSessionRequiresIdle(t *testing.T) {
+	r := &deletionRuntime{}
+	s := New(Config{Runtime: r})
+	req := rpcRequest(t, "session.delete", appwire.AttachSessionParams{SessionID: "s", Runtime: "codex"})
+	s.SetSessionStatus("s", domain.SessionStatusRunning)
+	if _, msg := s.HandleRPC(context.Background(), req); msg == "" || r.removed != "" {
+		t.Fatal("deleted running session")
+	}
+	s.SetSessionStatus("s", domain.SessionStatusIdle)
+	s.prompts["s"] = &promptQueue{}
+	if _, msg := s.HandleRPC(context.Background(), req); msg == "" || r.removed != "" {
+		t.Fatal("deleted queued session")
+	}
+	delete(s.prompts, "s")
+	if _, msg := s.HandleRPC(context.Background(), req); msg != "" || r.removed != "s" {
+		t.Fatal("idle deletion failed", msg)
+	}
+}

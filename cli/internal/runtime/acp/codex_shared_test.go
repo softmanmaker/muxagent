@@ -79,3 +79,42 @@ func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 	require.Equal(t, "idle", string(next(appwire.EventSessionStatus).SessionInfo.App.Status))
 	require.NoError(t, <-done)
 }
+
+func TestArchiveSharedThread(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	defer remote.Close()
+	remote.SetDeadline(time.Now().Add(4 * time.Second))
+	c := NewCodex(Config{RuntimeID: "codex"}, nil)
+	done := make(chan error, 1)
+	go func() { done <- c.StartShared(ctx, local) }()
+	dec, enc := json.NewDecoder(remote), json.NewEncoder(remote)
+	respond := func(method string, result any, failure string) {
+		var req Request
+		require.NoError(t, dec.Decode(&req))
+		require.Equal(t, method, req.Method)
+		response := object{"id": req.ID, "result": result}
+		if failure != "" {
+			delete(response, "result")
+			response["error"] = object{"code": -32600, "message": failure}
+		}
+		require.NoError(t, enc.Encode(response))
+	}
+	respond("thread/loaded/list", object{"data": []string{}}, "")
+	require.NoError(t, <-done)
+	defer c.Stop()
+	for _, tc := range []struct {
+		state, readErr, archiveErr string
+		wantError                  bool
+	}{
+		{"active", "", "", true}, {"idle", "", "", false}, {"notLoaded", "", "no rollout found for thread id s", false}, {"", "thread not loaded: s", "", false}, {"", "permission denied", "", true}, {"", "thread not loaded: other", "", true},
+	} {
+		go func() { done <- c.ArchiveSession(ctx, "s") }()
+		respond("thread/read", object{"thread": object{"id": "s", "status": object{"type": tc.state}}}, tc.readErr)
+		if tc.state == "idle" || tc.state == "notLoaded" {
+			respond("thread/archive", object{}, tc.archiveErr)
+		}
+		require.Equal(t, tc.wantError, <-done != nil)
+	}
+}

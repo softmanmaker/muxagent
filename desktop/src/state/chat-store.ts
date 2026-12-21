@@ -45,7 +45,7 @@ type ChatStoreState = {
   streamEpoch?: number;
   error?: string;
   setRuntimes: (runtimes: AgentChatRuntimeDto[]) => void;
-  mergeSessionCatalogPage: (sessions: AgentChatSessionDto[]) => void;
+  mergeSessionCatalogPage: (sessions: AgentChatSessionDto[], removed?: string[]) => void;
   mergeCreatedSession: (session: AgentChatSessionDto) => void;
   setActiveSession: (sessionId?: string) => void;
   applyCommittedStreamItem: (item: AgentChatStreamItemDto) => void;
@@ -341,7 +341,7 @@ function applyCommittedEventsToState(
   const streamEpoch = options.streamEpoch ?? state.streamEpoch;
 
   for (const event of incomingEvents) {
-    if (!isCommittedAgentChatEvent(event)) {
+    if (event.type === "session.catalogChanged" || !isCommittedAgentChatEvent(event)) {
       continue;
     }
     const eventSession = eventSessionId(event);
@@ -493,10 +493,25 @@ export const useChatStore = create<ChatStoreState>((set) => ({
   streamEpoch: undefined,
   error: undefined,
   setRuntimes: (runtimes) => set({ runtimes }),
-  mergeSessionCatalogPage: (sessions) =>
-    set((state) => ({
-      sessions: mergeSessionCatalogPage(state.sessions, sessions),
-    })),
+  mergeSessionCatalogPage: (sessions, removed = []) =>
+    set((state) => {
+      const merged = mergeSessionCatalogPage(state.sessions, sessions);
+      if (!removed.length) return { sessions: merged };
+      const ids = new Set(removed);
+      const keep = <T>(rows: Record<string, T>) =>
+        Object.fromEntries(Object.entries(rows).filter(([id]) => !ids.has(id)));
+      return {
+        sessions: merged.filter((row) => !ids.has(row.sessionId)),
+        activeSessionId: ids.has(state.activeSessionId ?? "") ? undefined : state.activeSessionId,
+        loadingSessionId: ids.has(state.loadingSessionId ?? "") ? undefined : state.loadingSessionId,
+        eventsBySessionId: keep(state.eventsBySessionId),
+        committedEventKeysBySessionId: keep(state.committedEventKeysBySessionId),
+        localMessagesBySessionId: keep(state.localMessagesBySessionId),
+        loadedSessionIds: keep(state.loadedSessionIds),
+        loadingSessionIds: keep(state.loadingSessionIds),
+        sendingSessionIds: keep(state.sendingSessionIds),
+      };
+    }),
   mergeCreatedSession: (session) =>
     set((state) => {
       const existing = state.sessions.find(

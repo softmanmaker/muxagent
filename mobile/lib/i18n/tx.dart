@@ -87,6 +87,7 @@ class Tx {
   static const activeApprovalSection = 'active.approval_section';
   static const activeRunningSection = 'active.running_section';
 
+  static const historyDeleteFailed = 'history.deleteFailed';
   static const historyTitle = 'history.title';
   static const historyAll = 'history.all';
   static const historyNoSessionsFound = 'history.no_sessions_found';

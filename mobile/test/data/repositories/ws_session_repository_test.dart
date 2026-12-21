@@ -180,6 +180,7 @@ void main() {
 
       expect(relay.lastMethod, 'session.load');
       expect(relay.lastParams, {
+        'historyPages': true,
         'sessionId': 'sid-1',
         'cwd': '/workspace',
         'runtime': 'claude-code',

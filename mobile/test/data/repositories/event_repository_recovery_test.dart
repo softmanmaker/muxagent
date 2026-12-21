@@ -36,12 +36,24 @@ class _FakeWsSessionRepository extends WsSessionRepository {
   List<ApprovalRequest> nextApprovals = const [];
   List<ResolvedSessionSnapshot> nextResolvedSessions = const [];
   List<ResolvedSessionSnapshot> catalog = const [];
+  final removedIds = <String>{};
+  @override
+  Future<void> deleteSession({
+    required String machineId,
+    required String sessionId,
+    required String runtime,
+  }) async {
+    removedIds.add(sessionId);
+  }
+
   Object? catalogError;
   @override
   Future<List<ResolvedSessionSnapshot>> listSessions({
     required String machineId,
+    Set<String>? removed,
   }) async {
     if (catalogError != null) throw catalogError!;
+    removed?.addAll(removedIds);
     return catalog;
   }
 
@@ -731,6 +743,43 @@ void main() {
       },
     );
 
+    test(
+      'archive sync removes only explicitly marked history and restores on unarchive',
+      () async {
+        wsRepo.removedIds.add(sessionId);
+        await repo.syncSessionCatalog('machine-2');
+        expect(repo.sessionById(sessionId), isNotNull);
+        await repo.syncSessionCatalog('machine-1');
+        expect(repo.sessionById(sessionId), isNull);
+        expect(await SessionDatabase.loadAll(), isEmpty);
+        wsRepo.removedIds.clear();
+        wsRepo.catalog = [
+          ResolvedSessionSnapshot(
+            sessionId: sessionId,
+            cwd: '/tmp',
+            title: 'Restored',
+            runtime: 'codex',
+            status: SessionStatus.idle,
+            updatedAt: DateTime.now(),
+          ),
+        ];
+        await repo.syncSessionCatalog('machine-1');
+        expect(repo.sessionById(sessionId)?.title, 'Restored');
+      },
+    );
+    test(
+      'delete rechecks idle and removes local history after an acknowledged no-op',
+      () async {
+        final session = repo.sessionById(sessionId)!;
+        await expectLater(repo.deleteSession(session), throwsStateError);
+        expect(wsRepo.removedIds, isEmpty);
+        session.status = SessionStatus.idle;
+        wsRepo.removedIds.add(sessionId);
+        await repo.deleteSession(session);
+        expect(repo.sessionById(sessionId), isNull);
+        expect(await SessionDatabase.loadAll(), isEmpty);
+      },
+    );
     test(
       'first connection discovers history and reconnect preserves ownership',
       () async {

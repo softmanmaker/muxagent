@@ -19,6 +19,7 @@ const (
 )
 
 type Session struct {
+	history   historyPages
 	ctx       context.Context
 	cancel    context.CancelFunc
 	syncing   atomic.Bool

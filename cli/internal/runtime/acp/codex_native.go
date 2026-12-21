@@ -346,7 +346,24 @@ func (c *Codex) LoadSession(ctx context.Context, id, cwd, mode, model string) (p
 }
 
 func (c *Codex) ListSessions(ctx context.Context, cwd string) ([]domain.SessionSummary, error) {
-	params := object{"limit": 100, "sortKey": "updated_at"}
+	return c.listThreads(ctx, cwd, false)
+}
+
+func (c *Codex) ArchivedSessions(ctx context.Context) ([]string, error) {
+	rows, err := c.listThreads(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.SessionID != "" {
+			ids = append(ids, row.SessionID)
+		}
+	}
+	return ids, nil
+}
+func (c *Codex) listThreads(ctx context.Context, cwd string, archived bool) ([]domain.SessionSummary, error) {
+	params := object{"limit": 100, "sortKey": "updated_at", "archived": archived}
 	if cwd != "" {
 		params["cwd"] = cwd
 	}
@@ -364,7 +381,7 @@ func (c *Codex) ListSessions(ctx context.Context, cwd string) ([]domain.SessionS
 			return nil, err
 		}
 		for _, t := range page.Data {
-			if c.shared {
+			if c.shared && !archived {
 				c.mu.Lock()
 				c.desktopMeta[t.ID] = threadData{CreatedAt: t.CreatedAt, CWD: t.CWD, Name: first(t.Name, t.Preview)}
 				c.mu.Unlock()
@@ -465,4 +482,49 @@ func (c *Codex) history(ctx context.Context, id string) ([]nativeTurn, error) {
 // turn/completed arrives on the same ordered stream as the final delta.
 func (c *Codex) CompletionAnchor(id string) *appwire.NotificationAnchor {
 	return c.completionSnapshot(id)
+}
+
+func missingCodexThread(err error, id string) bool {
+	var rpc *RPCError
+	if !errors.As(err, &rpc) || rpc.Code != -32600 {
+		return false
+	}
+	switch rpc.Message {
+	case "thread not loaded: " + id, "thread not found: " + id, "no rollout found for thread id " + id:
+		return true
+	}
+	return false
+}
+
+// ArchiveSession uses Codex's reversible archive, never a filesystem delete.
+func (c *Codex) ArchiveSession(ctx context.Context, id string) error {
+	raw, err := c.transport.Call(ctx, "thread/read", object{"threadId": id, "includeTurns": false})
+	if err != nil && !missingCodexThread(err, id) {
+		return err
+	}
+	c.mu.Lock()
+	busy := c.turns[id] != nil
+	c.mu.Unlock()
+	if busy {
+		return errors.New("Codex session is busy")
+	}
+	if err == nil {
+		var r struct {
+			Thread struct {
+				ID     string
+				Status struct{ Type string }
+			}
+		}
+		if json.Unmarshal(raw, &r) != nil || r.Thread.ID != id || (r.Thread.Status.Type != "idle" && r.Thread.Status.Type != "notLoaded") {
+			return errors.New("Codex session is not idle")
+		}
+		if _, err = c.transport.Call(ctx, "thread/archive", object{"threadId": id}); err != nil && !missingCodexThread(err, id) {
+			return err
+		}
+	}
+	c.mu.Lock()
+	delete(c.sessions, id)
+	delete(c.desktopMeta, id)
+	c.mu.Unlock()
+	return nil
 }

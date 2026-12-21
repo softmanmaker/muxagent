@@ -54,6 +54,9 @@ class HistoryTabViewModel extends GetxController {
     super.onClose();
   }
 
+  Future<void> deleteSession(AgentSession session) =>
+      _eventRepo.deleteSession(session);
+
   void setMachineFilter(String? machineId) {
     selectedMachineFilter.value = machineId;
     _syncSessions();

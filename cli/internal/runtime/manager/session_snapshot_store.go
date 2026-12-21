@@ -13,6 +13,7 @@ import (
 )
 
 type sessionSnapshot struct {
+	Removed       bool                              `json:"removed,omitempty"`
 	ConfigOptions []acpprotocol.SessionConfigOption `json:"configOptions,omitempty"`
 	CWD           string                            `json:"cwd,omitempty"`
 	Title         string                            `json:"title,omitempty"`
@@ -156,7 +157,9 @@ func (s *sessionSnapshotStore) ListRuntime(runtimeID string) map[string]sessionS
 	}
 	cloned := make(map[string]sessionSnapshot, len(runtimeSnapshots))
 	for sessionID, snapshot := range runtimeSnapshots {
-		cloned[sessionID] = cloneSessionSnapshot(snapshot)
+		if !snapshot.Removed {
+			cloned[sessionID] = cloneSessionSnapshot(snapshot)
+		}
 	}
 	return cloned
 }
@@ -169,7 +172,9 @@ func (s *sessionSnapshotStore) All() map[string]map[string]sessionSnapshot {
 	for runtimeID, runtimeSnapshots := range s.snapshots {
 		cloned := make(map[string]sessionSnapshot, len(runtimeSnapshots))
 		for sessionID, snapshot := range runtimeSnapshots {
-			cloned[sessionID] = cloneSessionSnapshot(snapshot)
+			if !snapshot.Removed {
+				cloned[sessionID] = cloneSessionSnapshot(snapshot)
+			}
 		}
 		out[runtimeID] = cloned
 	}
@@ -243,6 +248,7 @@ func cloneConfigOptions(
 
 func cloneSessionSnapshot(snapshot sessionSnapshot) sessionSnapshot {
 	return sessionSnapshot{
+		Removed:       snapshot.Removed,
 		ConfigOptions: cloneConfigOptions(snapshot.ConfigOptions),
 		CWD:           snapshot.CWD,
 		Title:         snapshot.Title,
@@ -251,6 +257,9 @@ func cloneSessionSnapshot(snapshot sessionSnapshot) sessionSnapshot {
 }
 
 func mergeSessionSnapshot(existing sessionSnapshot, incoming sessionSnapshot) sessionSnapshot {
+	if existing.Removed {
+		return existing
+	}
 	merged := cloneSessionSnapshot(incoming)
 	if len(merged.ConfigOptions) == 0 && len(existing.ConfigOptions) > 0 {
 		merged.ConfigOptions = cloneConfigOptions(existing.ConfigOptions)

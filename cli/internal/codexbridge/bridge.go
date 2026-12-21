@@ -152,7 +152,7 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	}
 	if !response && p != nil {
 		switch f.Method {
-		case "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt", "turn/steer":
+		case "thread/archive", "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt", "turn/steer":
 		default:
 			return errors.New("unexpected shared RPC")
 		}

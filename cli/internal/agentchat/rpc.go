@@ -73,6 +73,12 @@ func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (an
 			return nil, "invalid create params: " + err.Error()
 		}
 		return s.CreateSession(ctx, params)
+	case "session.delete":
+		var p appwire.AttachSessionParams
+		if json.Unmarshal(payload.Params, &p) != nil || strings.TrimSpace(p.SessionID) == "" || len(p.SessionID) > 256 || p.Runtime == "" {
+			return nil, "invalid session"
+		}
+		return s.deleteSession(ctx, p.Runtime, p.SessionID)
 	case "session.load":
 		params, err := appwire.DecodeLoadSessionParams(payload.Params)
 		if err != nil {
@@ -519,7 +525,11 @@ func (s *Service) ListSessions(ctx context.Context, params appwire.ListSessionsP
 	if err != nil {
 		return nil, err.Error()
 	}
-	return appwire.SessionResolveResult{Sessions: s.wireResolvedSessions(sessions)}, ""
+	result := appwire.SessionResolveResult{Sessions: s.wireResolvedSessions(sessions)}
+	if r, ok := s.runtime.(interface{ RemovedSessions(string) []string }); ok {
+		result.Removed = r.RemovedSessions(params.Runtime)
+	}
+	return result, ""
 }
 
 func (s *Service) wireResolvedSessions(sessions []domain.SessionSummary) []appwire.ResolvedSession {
@@ -983,4 +993,43 @@ func (s *Service) shouldIgnoreTransportError(err error) bool {
 		return true
 	}
 	return s != nil && s.ignoreTransportError != nil && s.ignoreTransportError(err)
+}
+
+func (s *Service) deleteSession(ctx context.Context, runtime, id string) (any, string) {
+	backend, ok := s.runtime.(interface {
+		DeleteSession(context.Context, string, string) error
+	})
+	if !ok {
+		return nil, "session deletion unavailable"
+	}
+	return s.withSessionMutation(id, func() (any, string) {
+		s.promptMu.Lock()
+		if s.prompts[id] != nil {
+			s.promptMu.Unlock()
+			return nil, "session has queued work"
+		}
+		if s.deleting == nil {
+			s.deleting = map[string]bool{}
+		}
+		s.deleting[id] = true
+		s.promptMu.Unlock()
+		defer func() { s.promptMu.Lock(); delete(s.deleting, id); s.promptMu.Unlock() }()
+		if s.ResolvedSessionStatus(id) != domain.SessionStatusIdle {
+			return nil, "session is not idle"
+		}
+		for _, a := range s.runtime.PendingApprovals() {
+			if a.ACP != nil && a.ACP.SessionID == id {
+				return nil, "session is awaiting approval"
+			}
+		}
+		if err := backend.DeleteSession(ctx, runtime, id); err != nil {
+			return nil, err.Error()
+		}
+		s.ClearSessionStatus(id)
+		s.sessionCWDMu.Lock()
+		delete(s.sessionCWD, id)
+		s.sessionCWDMu.Unlock()
+		_ = s.SendEvent(appwire.Event{Type: appwire.EventSessionCatalogChanged, SessionID: id, At: time.Now()})
+		return map[string]bool{"deleted": true}, ""
+	})
 }

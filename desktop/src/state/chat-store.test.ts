@@ -839,3 +839,19 @@ test("chat store creates a mode config stub from mode changed events", () => {
     },
   ]);
 });
+
+test("explicit removals clear local chat data while omitted rows survive", () => {
+  const store = useChatStore.getState();
+  store.reset();
+  loadSessionReplay({ sessionId: "archived" });
+  loadSessionReplay({ sessionId: "other" });
+  store.appendLocalMessage("archived", "draft");
+  store.setActiveSession("archived");
+  store.mergeSessionCatalogPage([], ["archived"]);
+  const next = useChatStore.getState();
+  assert.equal(next.activeSessionId, undefined);
+  assert.equal(next.localMessagesBySessionId.archived, undefined);
+  assert.equal(next.loadedSessionIds.archived, undefined);
+  assert.deepEqual(next.sessions.map((s) => s.sessionId), ["other"]);
+  store.reset();
+});

@@ -463,6 +463,8 @@ func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCR
 
 	if payload.Method == directOfferMethod {
 		result, respErr = c.answerDirectOffer(session, payload.Params)
+	} else if payload.Method == "session.historyPage" {
+		result, respErr = session.history.read(payload.Params)
 	} else if payload.Method == "echo" {
 		params, err := appwire.DecodeEchoParams(payload.Params)
 		if err != nil {
@@ -475,6 +477,12 @@ func (c *Client) executeRPC(session *Session, msgID string, payload appwire.RPCR
 		}
 	} else {
 		result, respErr = c.agentChat().HandleRPC(ctx, payload)
+		if load, ok := result.(appwire.SessionLoadResult); ok && respErr == "" {
+			var options struct{ HistoryPages bool }
+			if json.Unmarshal(payload.Params, &options) == nil && options.HistoryPages {
+				result, respErr = session.history.start(load)
+			}
+		}
 	}
 
 	c.replyRPC(session, msgID, result, respErr, payload.Method == directOfferMethod)

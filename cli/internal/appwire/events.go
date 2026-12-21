@@ -12,21 +12,22 @@ import (
 type EventType string
 
 const (
-	EventMessageDelta      EventType = "message.delta"
-	EventToolStarted       EventType = "tool.started"
-	EventToolUpdated       EventType = "tool.updated"
-	EventToolCompleted     EventType = "tool.completed"
-	EventToolFailed        EventType = "tool.failed"
-	EventReasoning         EventType = "reasoning"
-	EventApprovalRequested EventType = "approval.requested"
-	EventApprovalReplied   EventType = "approval.replied"
-	EventSessionStatus     EventType = "session.status"
-	EventRunFailed         EventType = "run.failed"
-	EventRunFinished       EventType = "run.finished"
-	EventPlanUpdated       EventType = "plan.updated"
-	EventModeChanged       EventType = "mode.changed"
-	EventModelChanged      EventType = "model.changed"
-	EventUsageUpdate       EventType = "usage.update"
+	EventMessageDelta          EventType = "message.delta"
+	EventToolStarted           EventType = "tool.started"
+	EventToolUpdated           EventType = "tool.updated"
+	EventToolCompleted         EventType = "tool.completed"
+	EventToolFailed            EventType = "tool.failed"
+	EventReasoning             EventType = "reasoning"
+	EventApprovalRequested     EventType = "approval.requested"
+	EventApprovalReplied       EventType = "approval.replied"
+	EventSessionCatalogChanged EventType = "session.catalogChanged"
+	EventSessionStatus         EventType = "session.status"
+	EventRunFailed             EventType = "run.failed"
+	EventRunFinished           EventType = "run.finished"
+	EventPlanUpdated           EventType = "plan.updated"
+	EventModeChanged           EventType = "mode.changed"
+	EventModelChanged          EventType = "model.changed"
+	EventUsageUpdate           EventType = "usage.update"
 )
 
 type MessagePartEventApp struct {

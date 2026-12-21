@@ -1379,6 +1379,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
           }
         }
 
+      case EventType.sessionCatalogChanged:
       case EventType.runFinished:
       case EventType.sessionStatus:
       case EventType.usageUpdate:
@@ -1413,6 +1414,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       case EventType.planUpdated:
         break;
 
+      case EventType.sessionCatalogChanged:
+        break;
       case EventType.sessionStatus:
         if (event.session != null && updateVisibleCollections) {
           sessionStatus.value = event.session!.status;

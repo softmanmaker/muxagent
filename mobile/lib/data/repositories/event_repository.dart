@@ -73,6 +73,7 @@ bool eventAffectsTranscript(EventType? type) {
     case EventType.planUpdated:
     case EventType.runFailed:
       return true;
+    case EventType.sessionCatalogChanged:
     case EventType.sessionStatus:
     case EventType.usageUpdate:
     case EventType.runFinished:
@@ -601,7 +602,52 @@ class EventRepository {
     await _saving;
   }
 
+  final _removedSessions = <(String, String)>{};
+  int _deletionRevision = 0;
+
+  Future<void> deleteSession(AgentSession session) async {
+    final current = sessions[session.id];
+    if (current == null ||
+        current.machineId != session.machineId ||
+        current.runtime != session.runtime ||
+        current.status != SessionStatus.idle ||
+        approvalsForSession(session.id).isNotEmpty) {
+      throw StateError('Session is not idle');
+    }
+    await _wsRepo.deleteSession(
+      machineId: session.machineId,
+      sessionId: session.id,
+      runtime: session.runtime,
+    );
+    await _removeLocal(session.machineId, session.id);
+  }
+
+  Future<void> _removeLocal(String machine, String id) async {
+    _removedSessions.add((machine, id));
+    _deletionRevision++;
+    if (sessions[id]?.machineId != machine) return;
+    await _chatCacheRepo?.deleteSession(id);
+    await SessionDatabase.deleteSession(id);
+    sessions.remove(id);
+    _liveUsage.remove(id);
+    _transcriptSeqBySession.remove(id);
+    _configRevisionBySession.remove(id);
+    pendingApprovals.removeWhere((_, a) => a.sessionId == id);
+    _sessionsChangedController.add(null);
+  }
+
+  final _catalogTimers = <String, Timer>{};
   void _processEvent(AgentEvent event) {
+    if (event.type == EventType.sessionCatalogChanged) {
+      final machine = event.machineId;
+      _catalogTimers.remove(machine)?.cancel();
+      _catalogTimers[machine] = Timer(const Duration(milliseconds: 250), () {
+        _catalogTimers.remove(machine);
+        unawaited(syncSessionCatalog(machine));
+      });
+      return;
+    }
+    if (_removedSessions.contains((event.machineId, event.sessionId))) return;
     _markTranscriptCacheStale(event);
     _trackTranscriptWatermark(event);
 
@@ -660,6 +706,8 @@ class EventRepository {
     if (sessionId == null || sessionId.isEmpty) return;
 
     switch (event.type) {
+      case EventType.sessionCatalogChanged:
+        break;
       case EventType.sessionStatus:
         if (event.session != null) {
           final existing = sessions[sessionId];
@@ -1114,6 +1162,7 @@ class EventRepository {
       );
       final resolvedStatuses = <String, SessionStatus>{};
       for (final item in resolvedSessions) {
+        if (_removedSessions.contains((machineId, item.sessionId))) continue;
         resolvedStatuses[item.sessionId] = item.status;
       }
 
@@ -1157,7 +1206,20 @@ class EventRepository {
       for (final id in sessions.keys) id: _configRevision(id),
     };
     try {
-      final rows = await _wsRepo.listSessions(machineId: machineId);
+      final revision = _deletionRevision;
+      final removed = <String>{};
+      final rows = await _wsRepo.listSessions(
+        machineId: machineId,
+        removed: removed,
+      );
+      if (revision == _deletionRevision) {
+        for (final row in rows) {
+          _removedSessions.remove((machineId, row.sessionId));
+        }
+      }
+      for (final id in removed) {
+        await _removeLocal(machineId, id);
+      }
       return await _mergeResolvedSessions(
         machineId,
         rows,
@@ -1244,6 +1306,7 @@ class EventRepository {
   }) async {
     var changed = false;
     for (final item in resolvedSessions) {
+      if (_removedSessions.contains((machineId, item.sessionId))) continue;
       final runtime = item.runtime.trim().isNotEmpty
           ? item.runtime.trim()
           : (runtimeFallback ?? '').trim();
@@ -1726,6 +1789,7 @@ class EventRepository {
     );
     ResolvedSessionSnapshot? resolved;
     for (final item in resolvedSessions) {
+      if (_removedSessions.contains((machineId, item.sessionId))) continue;
       if (item.sessionId == sessionId) {
         resolved = item;
         break;
@@ -1830,6 +1894,9 @@ class EventRepository {
   }
 
   void dispose() {
+    for (final timer in _catalogTimers.values) {
+      timer.cancel();
+    }
     unawaited(_holes.close());
     _replayCursorPersistTimer?.cancel();
     unawaited(_persistReplayCursors());

@@ -379,7 +379,7 @@ export function useChatScreen(): ChatScreenModel {
 
   async function refreshSessionsOnly(): Promise<void> {
     const result = await listAgentChatSessions(getRuntime(), { limit: 50 });
-    mergeSessionCatalogPage(result.sessions);
+    mergeSessionCatalogPage(result.sessions, result.removed);
   }
 
   async function reconcileStoppingSession(sessionIdToReconcile: string) {
@@ -387,7 +387,7 @@ export function useChatScreen(): ChatScreenModel {
     let stopConfirmed = false;
     try {
       const result = await listAgentChatSessions(getRuntime(), { limit: 50 });
-      mergeSessionCatalogPage(result.sessions);
+      mergeSessionCatalogPage(result.sessions, result.removed);
       const reconciledSession = result.sessions.find(
         (entry) => entry.sessionId === sessionIdToReconcile,
       );
@@ -547,7 +547,7 @@ export function useChatScreen(): ChatScreenModel {
         listAgentChatSessions(runtime, { limit: 50 }),
       ]);
       setRuntimes(runtimeResult.runtimes);
-      mergeSessionCatalogPage(sessionResult.sessions);
+      mergeSessionCatalogPage(sessionResult.sessions, sessionResult.removed);
       if (!runtimeTouched) {
         setSelectedRuntimeIdState(chooseDefaultRuntime(runtimeResult.runtimes));
       }
