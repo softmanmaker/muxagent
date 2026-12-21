@@ -7,6 +7,7 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
+	"github.com/google/uuid"
 )
 
 // Keep only an explicit removal marker, never the old title, path or options.
@@ -66,7 +67,9 @@ func (m *Manager) DeleteSession(ctx context.Context, runtime, id string) error {
 	if known := m.resolveRuntimeID(id, ""); known != "" && known != rid {
 		return errors.New("session runtime mismatch")
 	}
-	if rid == config.RuntimeCodex {
+	// Only native UUIDs can identify an archivable Codex thread. Legacy or
+	// synthetic records can still be removed from MuxAgent without calling Codex.
+	if _, parseErr := uuid.Parse(id); rid == config.RuntimeCodex && parseErr == nil {
 		client, _, err := m.ensureRuntime(ctx, runtime, "")
 		if err != nil {
 			return err

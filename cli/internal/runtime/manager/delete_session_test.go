@@ -30,3 +30,19 @@ func TestArchiveCatalogAndRestore(t *testing.T) {
 	require.NoError(t, m.DeleteSession(context.Background(), string(config.RuntimeClaudeCode), "missing"))
 	require.Empty(t, m.mergeListedSessionsWithSnapshots([]domain.SessionSummary{{SessionID: "missing"}}, config.RuntimeClaudeCode))
 }
+
+func TestDeleteNonNativeCodexSnapshot(t *testing.T) {
+	store := newSessionSnapshotStore(filepath.Join(t.TempDir(), "snapshots.json"))
+	m := &Manager{snapshotStore: store, sessionRuntime: map[string]config.RuntimeID{}}
+	const id = "session-123"
+	require.NoError(t, store.Put("codex", id, sessionSnapshot{CWD: "/tmp/project"}))
+	for range 2 {
+		require.NoError(t, m.DeleteSession(context.Background(), "codex", id))
+		require.NoError(t, store.Load())
+		require.Empty(t, m.snapshotRuntimeSessionSummaries(config.RuntimeCodex))
+		require.Equal(t, []string{id}, m.RemovedSessions("codex"))
+	}
+	// A valid native thread must not be hidden if the runtime is unavailable.
+	require.Error(t, m.DeleteSession(context.Background(), "codex", "11111111-1111-4111-8111-111111111111"))
+	require.Equal(t, []string{id}, m.RemovedSessions("codex"))
+}
