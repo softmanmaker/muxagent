@@ -7,13 +7,13 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCatalogArgs(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testhome.Set(t, home)
 	t.Setenv("CODEX_HOME", home)
 	path := filepath.Join(home, "models_cache.json")
 	raw := []byte(`{"models":[

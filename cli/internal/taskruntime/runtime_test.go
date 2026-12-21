@@ -21,6 +21,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/taskexecutor"
 	"github.com/LaLanMo/muxagent/cli/internal/taskhistory"
 	"github.com/LaLanMo/muxagent/cli/internal/taskstore"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/LaLanMo/muxagent/cli/internal/worktree"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -370,6 +371,7 @@ func TestServiceClarificationUsesSameNodeRun(t *testing.T) {
 }
 
 func TestServicePersistsTaskConfigAlias(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg, err := taskconfig.LoadDefault()
 	require.NoError(t, err)
 	configPath := writeOverrideConfig(t, cfg)
@@ -402,7 +404,7 @@ func TestServicePersistsTaskConfigAlias(t *testing.T) {
 
 func TestServicePersistsExecutionDirAndExecutesFromWorktree(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -471,7 +473,7 @@ func TestServicePersistsExecutionDirAndExecutesFromWorktree(t *testing.T) {
 
 func TestServiceNormalizesExecutionDirForPlainTasksStartedFromSymlinkPath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -519,7 +521,7 @@ func TestServiceNormalizesExecutionDirForPlainTasksStartedFromSymlinkPath(t *tes
 
 func TestServiceWorktreeStartupRollsBackWhenRepoSubdirIsMissingInNewWorktree(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -650,7 +652,7 @@ func TestServiceStartFollowUpPersistsImageAttachmentsForAgentInput(t *testing.T)
 }
 
 func TestServiceSingleRunFollowUpUsesHandleRequestAndInheritedParentContext(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	configPath := managedDefaultTestConfigPath(t)
 	writeConfigAtPath(t, singleHandleRequestFixture(), configPath)
@@ -858,7 +860,7 @@ func TestServiceStartFollowUpUsesStoredConfigWhenAliasMissingFromCatalog(t *test
 
 func TestServiceStartFollowUpDefaultsToContinueHereForWorktreeParents(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -1419,7 +1421,7 @@ func TestLoadInheritedInputArtifactsIncludesAllExistingParentArtifacts(t *testin
 }
 
 func TestServiceRetryAfterRestartForFollowUpPreservesParentContext(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -2855,7 +2857,7 @@ func (q *queuedExecutor) Execute(ctx context.Context, req taskexecutor.Request, 
 
 func newTestService(t *testing.T, executor taskexecutor.Executor) *Service {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 	workDir := t.TempDir()
@@ -2866,7 +2868,7 @@ func newTestService(t *testing.T, executor taskexecutor.Executor) *Service {
 
 func newTestServiceWithConfig(t *testing.T, cfg *taskconfig.Config, executor taskexecutor.Executor) *Service {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	configPath := managedDefaultTestConfigPath(t)
 	writeConfigAtPath(t, cfg, configPath)
 	workDir := t.TempDir()
@@ -2937,7 +2939,7 @@ type completedWorktreeParent struct {
 func seedCompletedMainCheckoutParentTask(t *testing.T) completedWorktreeParent {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 
@@ -2975,7 +2977,7 @@ func seedCompletedMainCheckoutParentTask(t *testing.T) completedWorktreeParent {
 func seedCompletedWorktreeParentTask(t *testing.T) completedWorktreeParent {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
 

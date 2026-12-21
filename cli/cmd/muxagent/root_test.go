@@ -13,6 +13,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/cmd/muxagent/update"
 	appconfig "github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	cliversion "github.com/LaLanMo/muxagent/cli/internal/version"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
@@ -111,6 +112,7 @@ func TestCompletionCommandUnavailable(t *testing.T) {
 }
 
 func TestRootLaunchesTaskTUIOnBareInvocation(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	var (
 		called     bool
 		gotWorkDir string
@@ -143,6 +145,7 @@ func TestRootRejectsRemovedConfigFlag(t *testing.T) {
 }
 
 func TestRootPropagatesTaskTUILaunchError(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cmd := newRootCmd(rootOptions{
 		launchTUI: func(ctx context.Context, workDir string, launch taskTUILaunchOptions) error {
 			return errors.New("boom")
@@ -160,7 +163,7 @@ func TestRootPropagatesTaskTUILaunchError(t *testing.T) {
 
 func TestRootLaunchesTaskTUIWithWorktreeAvailabilityInGitRepo(t *testing.T) {
 	repo := initRootTestGitRepo(t)
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	prevWD, err := os.Getwd()
 	require.NoError(t, err)
 	require.NoError(t, os.Chdir(repo))
@@ -184,7 +187,7 @@ func TestRootLaunchesTaskTUIWithWorktreeAvailabilityInGitRepo(t *testing.T) {
 
 func TestRootLaunchesTaskTUIWithoutWorktreeOutsideGitRepo(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	prevWD, err := os.Getwd()
 	require.NoError(t, err)
 	require.NoError(t, os.Chdir(dir))
@@ -212,7 +215,7 @@ func TestRootLaunchesTaskTUIWithoutWorktreeOutsideGitRepo(t *testing.T) {
 func TestRootIgnoresMalformedTaskLaunchPreferences(t *testing.T) {
 	repo := initRootTestGitRepo(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	prefsPath, err := appconfig.TaskLaunchPreferencesPath()
 	require.NoError(t, err)
@@ -245,7 +248,7 @@ func TestRootUsesTaskHomeForTaskLaunchPreferences(t *testing.T) {
 	repo := initRootTestGitRepo(t)
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv(appconfig.TaskHomeEnv, taskHome)
 
 	_, err := appconfig.SaveTaskLaunchPreferences(appconfig.TaskLaunchPreferences{UseWorktree: true})
@@ -275,7 +278,7 @@ func TestRootUsesTaskHomeForTaskLaunchPreferences(t *testing.T) {
 
 func TestLoadTaskConfigCatalogUsesRegistryDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	registryPath, err := taskconfig.RegistryPath()
 	require.NoError(t, err)
@@ -338,7 +341,7 @@ node_definitions:
 
 func TestLoadTaskConfigCatalogAllowsBrokenRegistryConfigAtStartup(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	registryPath, err := taskconfig.RegistryPath()
 	require.NoError(t, err)
@@ -365,7 +368,7 @@ func TestLoadTaskConfigCatalogAllowsBrokenRegistryConfigAtStartup(t *testing.T) 
 }
 
 func TestRootSkipsStartupUpdateWhenNotInteractive(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -393,7 +396,7 @@ func TestRootSkipsStartupUpdateWhenNotInteractive(t *testing.T) {
 }
 
 func TestRootSkipsStartupUpdateForDevBuild(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	checkCalled := false
 	cmd := newRootCmd(rootOptions{
 		isInteractive: func(cmd *cobra.Command) bool { return true },
@@ -412,7 +415,7 @@ func TestRootSkipsStartupUpdateForDevBuild(t *testing.T) {
 }
 
 func TestRootSkipsStartupUpdateWithinCadence(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -442,7 +445,7 @@ func TestRootSkipsStartupUpdateWithinCadence(t *testing.T) {
 }
 
 func TestRootSkipsStartupUpdateWithinFailureBackoff(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -472,7 +475,7 @@ func TestRootSkipsStartupUpdateWithinFailureBackoff(t *testing.T) {
 }
 
 func TestRootWarnsOnStartupUpdateCheckFailureButStillLaunches(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -508,7 +511,7 @@ func TestRootWarnsOnStartupUpdateCheckFailureButStillLaunches(t *testing.T) {
 }
 
 func TestRootLaterPersistsStartupUpdateState(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -543,7 +546,7 @@ func TestRootLaterPersistsStartupUpdateState(t *testing.T) {
 }
 
 func TestRootSkipVersionPersistsStartupUpdateState(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -577,7 +580,7 @@ func TestRootSkipVersionPersistsStartupUpdateState(t *testing.T) {
 }
 
 func TestRootWarnsWhenStartupUpdateInstallFails(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -616,7 +619,7 @@ func TestRootWarnsWhenStartupUpdateInstallFails(t *testing.T) {
 }
 
 func TestRootStartupResumeSuccessPersistsCheckedState(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {
@@ -653,7 +656,7 @@ func TestRootStartupResumeSuccessPersistsCheckedState(t *testing.T) {
 }
 
 func TestRootWarnsWhenStartupUpdateStateSaveFails(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	originalVersion := cliversion.Version
 	cliversion.Version = "v1.0.0"
 	t.Cleanup(func() {

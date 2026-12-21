@@ -10,11 +10,13 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestFailureFooterShowsRetryActionAndDispatchesRetry(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -50,6 +52,7 @@ func TestFailureFooterShowsRetryActionAndDispatchesRetry(t *testing.T) {
 }
 
 func TestFailureFooterShowsForceRetryWhenIterationLimitReached(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -83,6 +86,7 @@ func TestFailureFooterShowsForceRetryWhenIterationLimitReached(t *testing.T) {
 }
 
 func TestFailureFooterShowsForceContinueForBlockedStep(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -127,6 +131,7 @@ func TestFailureFooterShowsForceContinueForBlockedStep(t *testing.T) {
 }
 
 func TestRetryCommandErrorRestoresFailedScreen(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -167,6 +172,7 @@ func TestRetryCommandErrorRestoresFailedScreen(t *testing.T) {
 }
 
 func TestForceContinueCommandErrorRestoresFailedScreen(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -218,6 +224,7 @@ func TestForceContinueCommandErrorRestoresFailedScreen(t *testing.T) {
 }
 
 func TestFailedScreenShiftTabTogglesArtifactsRoundTrip(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "failure.log")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("executor failed\n"), 0o644))

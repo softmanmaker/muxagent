@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestDefault_ContainsBuiltInRuntimes(t *testing.T) {
@@ -333,7 +335,7 @@ func TestApplyEnvOverrides_OnlyExistingRuntimes(t *testing.T) {
 
 func TestLoadEffective_UserRuntimesKeepBuiltInDefaults(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	userDir := filepath.Join(home, ".muxagent")
 	if err := os.MkdirAll(userDir, 0o755); err != nil {
@@ -375,7 +377,7 @@ func TestLoadEffective_UserRuntimesKeepBuiltInDefaults(t *testing.T) {
 
 func TestLoadEffective_ProjectRuntimesKeepBuiltInDefaults(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	userDir := filepath.Join(home, ".muxagent")
 	if err := os.MkdirAll(userDir, 0o755); err != nil {
@@ -610,7 +612,7 @@ func TestValidateConfig_RelayURLPolicy(t *testing.T) {
 
 func TestLoadEffective_ValidatesRelaySigningPublicKeyFormat(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cwd := t.TempDir()
 	prevWD, err := os.Getwd()

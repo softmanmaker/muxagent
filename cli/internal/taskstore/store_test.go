@@ -11,11 +11,13 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStoreRoundTripTaskAndNodeRuns(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	ctx := context.Background()
 	store, err := OpenAtPath(filepath.Join(t.TempDir(), "tasks.db"))
 	require.NoError(t, err)

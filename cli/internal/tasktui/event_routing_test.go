@@ -11,11 +11,13 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBackgroundEventsDoNotLeaveTaskList(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	baseTask := taskdomain.Task{ID: "task-1", Description: "Implement login"}
 	draftView := taskdomain.TaskView{Task: baseTask, Status: taskdomain.TaskStatusDraft}
 	runningView := taskdomain.TaskView{
@@ -200,6 +202,7 @@ func TestBackgroundEventsDoNotLeaveTaskList(t *testing.T) {
 }
 
 func TestBackgroundNodeProgressDoesNotLeaveTaskList(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -229,6 +232,7 @@ func TestBackgroundNodeProgressDoesNotLeaveTaskList(t *testing.T) {
 }
 
 func TestActiveTaskEventsStillDriveDetailTransitions(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	baseView := taskdomain.TaskView{
 		Task:            taskdomain.Task{ID: "task-1", Description: "Implement login"},
 		Status:          taskdomain.TaskStatusRunning,
@@ -360,6 +364,7 @@ func TestActiveTaskEventsStillDriveDetailTransitions(t *testing.T) {
 }
 
 func TestTaskCompletedEventShowsArtifactsPaneImmediately(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -409,6 +414,7 @@ func TestTaskCompletedEventShowsArtifactsPaneImmediately(t *testing.T) {
 }
 
 func TestBackgroundTaskDoesNotStealOpenedDetail(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -446,6 +452,7 @@ func TestBackgroundTaskDoesNotStealOpenedDetail(t *testing.T) {
 }
 
 func TestBackToTaskListStopsFollowingTask(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -504,6 +511,7 @@ func TestBackToTaskListStopsFollowingTask(t *testing.T) {
 }
 
 func TestEscReloadDoesNotDiscardTaskCreatedEvent(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -554,6 +562,7 @@ func TestEscReloadDoesNotDiscardTaskCreatedEvent(t *testing.T) {
 }
 
 func TestNodeFailedEventKeepsRunningScreenWhenTaskStillRunning(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -587,6 +596,7 @@ func TestNodeFailedEventKeepsRunningScreenWhenTaskStillRunning(t *testing.T) {
 }
 
 func TestCommandErrorDoesNotForceFailedScreen(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -607,6 +617,7 @@ func TestCommandErrorDoesNotForceFailedScreen(t *testing.T) {
 }
 
 func TestStartTaskCommandErrorStillFollowsAfterTaskCreated(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})

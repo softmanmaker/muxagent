@@ -9,13 +9,14 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTaskConfigScreenRuntimeToggleViaKeyFlow(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex", "claude")
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, t.TempDir(), "", nil, "v0.1.0")
@@ -50,7 +51,7 @@ func TestTaskConfigScreenRuntimeToggleViaKeyFlow(t *testing.T) {
 
 func TestTaskConfigScreenEnterOnBuiltinDefaultShowsStatusAndContextualHint(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex", "claude")
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, t.TempDir(), "", nil, "v0.1.0")
@@ -72,7 +73,7 @@ func TestTaskConfigScreenEnterOnBuiltinDefaultShowsStatusAndContextualHint(t *te
 
 func TestTaskConfigScreenRejectsInvalidConfigAsDefaultViaEnter(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex", "claude")
 
 	taskConfigDir, err := taskconfig.TaskConfigDir()
@@ -118,7 +119,7 @@ func TestTaskConfigScreenRejectsInvalidConfigAsDefaultViaEnter(t *testing.T) {
 
 func TestTaskConfigScreenBuiltinRowsCannotBeRenamedOrDeleted(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, t.TempDir(), "", nil, "v0.1.0")
@@ -137,7 +138,7 @@ func TestTaskConfigScreenBuiltinRowsCannotBeRenamedOrDeleted(t *testing.T) {
 
 func TestTaskConfigFormShowsEditorCursor(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	catalog, err := taskconfig.LoadCatalog()
@@ -170,7 +171,7 @@ func TestTaskConfigFormShowsEditorCursor(t *testing.T) {
 
 func TestNewTaskSkipsInvalidConfigsWhenCyclingAndRejectsBrokenSelection(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	taskConfigDir, err := taskconfig.TaskConfigDir()

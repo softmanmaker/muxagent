@@ -11,10 +11,13 @@ import (
 // keeping only the current version.
 func Cleanup() {
 	dir, err := BinDir()
-	if err != nil {
-		return
+	if err == nil {
+		cleanupDir(dir)
 	}
+}
 
+// Capture the resolved directory before launching asynchronous cleanup.
+func cleanupDir(dir string) {
 	currentName := managedBinaryName(runtime.GOOS, ACPVersion)
 
 	entries, err := os.ReadDir(dir)

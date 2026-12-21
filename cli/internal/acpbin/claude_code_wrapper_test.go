@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestInjectClaudeCodeExecutable(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	tests := []struct {
 		name   string
@@ -147,7 +148,7 @@ func TestInjectClaudeCodeExecutable(t *testing.T) {
 }
 
 func TestInjectClaudeCodeExecutable_StableWrapperPath(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	settings := config.RuntimeSettings{Command: "/tmp/claude-agent-acp"}
 	first, err := InjectClaudeCodeExecutable(settings)

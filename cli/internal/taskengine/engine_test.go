@@ -6,11 +6,13 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestEngineHappyPathDefaultFlow(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg, err := taskconfig.LoadDefault()
 	require.NoError(t, err)
 
@@ -61,6 +63,7 @@ func TestEngineHappyPathDefaultFlow(t *testing.T) {
 }
 
 func TestEngineRejectLoopsBackToDraftPlan(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg, err := taskconfig.LoadDefault()
 	require.NoError(t, err)
 
@@ -79,6 +82,7 @@ func TestEngineRejectLoopsBackToDraftPlan(t *testing.T) {
 }
 
 func TestEngineApprovalRejectLoopIgnoresJoinOnReentry(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg, err := taskconfig.LoadDefault()
 	require.NoError(t, err)
 

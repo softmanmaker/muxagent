@@ -13,6 +13,7 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/control"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestDaemonStopClosesDoneChannel(t *testing.T) {
@@ -35,7 +36,7 @@ func TestDaemonStopClosesDoneChannel(t *testing.T) {
 
 func TestLocalMachineIDPersists(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	first, err := localMachineID()
 	if err != nil {
@@ -62,7 +63,7 @@ func TestLocalMachineIDPersists(t *testing.T) {
 
 func TestDaemonStartWithoutCredentialsStartsLocalAgentChat(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	d := New("ws://127.0.0.1:1/ws")
 	if err := d.Start(); err != nil {

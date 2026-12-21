@@ -8,6 +8,7 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
@@ -19,6 +20,7 @@ import (
 )
 
 func TestDetailScreenMovesRunningOutputToLivePaneAndRetainsFullBuffer(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 18})
 	model = next.(Model)
@@ -91,6 +93,7 @@ func TestProgressLinesTruncateLongMessagesInsteadOfWrapping(t *testing.T) {
 }
 
 func TestDetailScreenRendersStructuredProgressEvents(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -151,6 +154,7 @@ func TestDetailScreenRendersStructuredProgressEvents(t *testing.T) {
 }
 
 func TestDetailScreenPreservesCodexBaselineLabels(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -223,6 +227,7 @@ func TestDetailScreenPreservesCodexBaselineLabels(t *testing.T) {
 }
 
 func TestDetailScreenRendersMergedFetchEventForCodexWebSearch(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -283,6 +288,7 @@ func TestDetailScreenRendersMergedFetchEventForCodexWebSearch(t *testing.T) {
 }
 
 func TestCompletedDetailShowsThreadIDWithoutOldStreamMessages(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -304,6 +310,7 @@ func TestCompletedDetailShowsThreadIDWithoutOldStreamMessages(t *testing.T) {
 }
 
 func TestDetailScreenUsesNewestRunningNodeForLiveOutputPane(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 20})
 	model = next.(Model)
@@ -343,6 +350,7 @@ func TestDetailScreenUsesNewestRunningNodeForLiveOutputPane(t *testing.T) {
 }
 
 func TestDetailScreenShowsIterationLabelsForRepeatedNodeRuns(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)

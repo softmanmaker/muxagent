@@ -7,11 +7,12 @@ import (
 	"testing"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestResolveLiveDaemonStateKeepsStateWhenPIDIsAlive(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	state := config.DaemonState{
 		Address:    "127.0.0.1:12345",
@@ -41,7 +42,7 @@ func TestResolveLiveDaemonStateKeepsStateWhenPIDIsAlive(t *testing.T) {
 
 func TestResolveLiveDaemonStateClearsStateWhenPIDIsDead(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	state := config.DaemonState{
 		Address:    "127.0.0.1:12345",
@@ -87,7 +88,7 @@ func TestResolveLiveDaemonStateClearsStateWhenPIDIsDead(t *testing.T) {
 
 func TestDaemonEnsureLockPathUsesMuxagentStateDir(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	path, err := daemonEnsureLockPath()
 	if err != nil {

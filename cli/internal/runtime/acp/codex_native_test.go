@@ -13,6 +13,7 @@ import (
 
 	p "github.com/LaLanMo/muxagent/cli/internal/acpprotocol"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,7 +82,7 @@ func TestNativeCodexStdio(t *testing.T) {
 		t.Skip("opt-in local Codex protocol smoke test")
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv("CODEX_HOME", home)
 	for _, key := range []string{"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_THREAD_ID"} {
 		t.Setenv(key, "")
@@ -103,6 +104,7 @@ func TestNativeCodexStdio(t *testing.T) {
 }
 
 func TestCodexResumeAndTurn(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	const id = "local"
 	c := NewCodex(Config{RuntimeID: "codex"}, func(_ string) []p.SessionConfigOption {
 		return []p.SessionConfigOption{{ID: "fast", CurrentValue: "off", Meta: p.Meta{"preferred": true}}}

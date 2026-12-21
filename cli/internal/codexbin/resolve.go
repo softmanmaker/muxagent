@@ -2,6 +2,7 @@ package codexbin
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 )
@@ -39,7 +40,7 @@ func resolve(cfg config.Config, progressFn func(ProgressEvent), includeRelative 
 		return "", err
 	}
 	if _, err := os.Stat(managed); err == nil {
-		go Cleanup()
+		go cleanupDir(filepath.Dir(managed))
 		return managed, nil
 	}
 
@@ -47,6 +48,6 @@ func resolve(cfg config.Config, progressFn func(ProgressEvent), includeRelative 
 	if err != nil {
 		return "", err
 	}
-	go Cleanup()
+	go cleanupDir(filepath.Dir(path))
 	return path, nil
 }

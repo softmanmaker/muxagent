@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestCtrlCOpensQuitDialogAndBlocksUnderlyingInput(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -57,6 +59,7 @@ func TestCtrlCOpensQuitDialogAndBlocksUnderlyingInput(t *testing.T) {
 }
 
 func TestQuitDialogConfirmQuits(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})

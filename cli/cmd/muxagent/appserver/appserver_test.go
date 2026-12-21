@@ -5,6 +5,8 @@ import (
 	"io"
 	"path/filepath"
 	"testing"
+
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestNewCmdDoesNotExposeLegacyWorkDirFlag(t *testing.T) {
@@ -26,6 +28,7 @@ func TestNewCmdKeepsHiddenStateDirFlag(t *testing.T) {
 }
 
 func TestNewCmdRunsV2WithStateDirAndEOF(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cmd := NewCmd()
 	cmd.SetArgs([]string{"--state-dir", filepath.Join(t.TempDir(), "appserver")})
 	cmd.SetIn(bytes.NewReader(nil))

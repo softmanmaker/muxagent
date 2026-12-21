@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,7 +19,7 @@ import (
 func buildCompletedFollowUpModel(t *testing.T, withArtifact bool) (Model, *fakeService, string) {
 	t.Helper()
 	tempDir := t.TempDir()
-	t.Setenv("HOME", tempDir)
+	testhome.Set(t, tempDir)
 	setTaskTUIRuntimePath(t, "codex")
 	_, err := taskconfig.EnsureManagedDefaultAssets()
 	require.NoError(t, err)
@@ -134,6 +135,7 @@ func TestCompleteScreenShowsFollowUpPanelAndDetailHint(t *testing.T) {
 }
 
 func TestChildTaskShowsDirectParentHint(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model, _ := buildChildFollowUpDetailModel(t)
 
 	view := strippedView(model.View().Content)
@@ -528,6 +530,7 @@ func TestCompleteFollowUpTaskCreatedActivatesChildTaskAndClearsDraft(t *testing.
 }
 
 func TestOpenParentShortcutLoadsDirectParentTask(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model, _ := buildChildFollowUpDetailModel(t)
 
 	next, cmd := model.Update(tea.KeyPressMsg{Text: "p", Code: 'p'})

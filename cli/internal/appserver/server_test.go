@@ -26,10 +26,12 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/taskhistory"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
 	"github.com/LaLanMo/muxagent/cli/internal/taskstore"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/LaLanMo/muxagent/cli/internal/worktree"
 )
 
 func TestServerRejectsCallsBeforeInitialize(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	server := newTestServer(t)
 
 	var in bytes.Buffer
@@ -50,6 +52,7 @@ func TestServerRejectsCallsBeforeInitialize(t *testing.T) {
 }
 
 func TestServerWorkspaceLifecycle(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	workspacePath := t.TempDir()
 
@@ -142,6 +145,7 @@ func TestServerWorkspaceLifecycle(t *testing.T) {
 }
 
 func TestServerTaskReadFlows(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	workspacePath := t.TempDir()
 	server := newTestServerWithOptions(t, stateDir, testServerOptions{
@@ -428,7 +432,7 @@ func TestServerTaskGetIncludesFollowUpMetadataForCompletedRepoBackedMainCheckout
 }
 
 func TestServerTaskGetIncludesFollowUpMetadataForCompletedWorktreeTask(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -445,6 +449,7 @@ func TestServerTaskGetIncludesFollowUpMetadataForCompletedWorktreeTask(t *testin
 }
 
 func TestServerTaskGetDisablesFollowUpForCompletedTaskWithMissingWorktree(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -493,6 +498,7 @@ func TestServerTaskGetDisablesFollowUpForCompletedTaskWithMissingWorktree(t *tes
 }
 
 func TestServerTaskGetKeepsWorktreeTaskDisabledWhenWorkspaceRepoMetadataIsGone(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -575,6 +581,7 @@ func TestServerTaskGetWorktreeCleanupInfoReturnsNotApplicableForCompletedPlainTa
 }
 
 func TestServerTaskGetWorktreeCleanupInfoReturnsAvailableForCompletedWorktreeTask(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -613,6 +620,7 @@ func TestServerTaskGetWorktreeCleanupInfoReturnsAvailableForCompletedWorktreeTas
 }
 
 func TestServerTaskGetWorktreeCleanupInfoBlocksSharedWorktreeWithLiveSibling(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -672,6 +680,7 @@ func TestServerTaskGetWorktreeCleanupInfoBlocksSharedWorktreeWithLiveSibling(t *
 }
 
 func TestServerTaskGetWorktreeCleanupInfoIgnoresUnrelatedWorktrees(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -723,6 +732,7 @@ func TestServerTaskGetWorktreeCleanupInfoIgnoresUnrelatedWorktrees(t *testing.T)
 }
 
 func TestServerTaskGetWorktreeCleanupInfoReturnsMissingAfterWorktreeRemoved(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -774,6 +784,7 @@ func TestServerTaskGetWorktreeCleanupInfoReturnsMissingAfterWorktreeRemoved(t *t
 }
 
 func TestServerTaskCleanupWorktreeRemovesWorktreeButKeepsBranch(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	repoRoot := seedAppServerGitRepo(t)
 	workspacePath := filepath.Join(repoRoot, "packages", "app")
@@ -2664,6 +2675,7 @@ func TestServerTaskRecoverStaleReturnsBusyWhenActorIsActive(t *testing.T) {
 }
 
 func TestServeConnEOFDoesNotCloseRuntime(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	workspacePath := t.TempDir()
 	fakeService := newFakeRuntimeService()
@@ -2837,6 +2849,7 @@ func TestReconnectReplaysBackloggedNotificationWithClientCommandID(t *testing.T)
 }
 
 func TestServiceShutdownReturnsAckAndRequestsGracefulShutdown(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	server := newTestServer(t)
 
 	var in bytes.Buffer
@@ -2859,7 +2872,7 @@ func TestServiceShutdownReturnsAckAndRequestsGracefulShutdown(t *testing.T) {
 }
 
 func TestServerConfigRuntimeFlows(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	server := newTestServerWithOptions(t, stateDir, testServerOptions{
 		loadConfig: func() (appconfig.Config, error) {
@@ -3088,7 +3101,7 @@ func TestServerConfigRuntimeFlows(t *testing.T) {
 }
 
 func TestServerConfigSetBuiltinRuntimes(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	server := newTestServerWithOptions(t, stateDir, testServerOptions{
 		loadConfig: func() (appconfig.Config, error) {
@@ -3141,7 +3154,7 @@ func TestServerConfigSetBuiltinRuntimes(t *testing.T) {
 }
 
 func TestServerConfigPromptFlows(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	stateDir := filepath.Join(t.TempDir(), "appserver")
 	server := newTestServerWithOptions(t, stateDir, testServerOptions{
 		loadConfig: func() (appconfig.Config, error) {
@@ -3324,6 +3337,10 @@ type testServerOptions struct {
 
 func newTestServerWithOptions(t *testing.T, stateDir string, opts testServerOptions) *Server {
 	t.Helper()
+	// Never let a test event proxy discover and subscribe to the user's daemon.
+	if opts.agentChatClient == nil {
+		opts.agentChatClient = &fakeAgentChatClient{}
+	}
 	server, err := New(Options{
 		StateDir:                  stateDir,
 		ServerVersion:             "test",

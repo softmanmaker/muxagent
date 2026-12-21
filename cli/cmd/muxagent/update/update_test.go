@@ -26,6 +26,7 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/codexbin"
 	"github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -480,7 +481,7 @@ func TestEnsureBundledRuntimeSkipsDownloadWhenCompanionMatches(t *testing.T) {
 
 func TestEnsureRuntimeUsesManagedCodexRuntimeWithoutDownload(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cwd := t.TempDir()
 	prevWD, err := os.Getwd()

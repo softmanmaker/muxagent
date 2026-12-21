@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
 func TestCodexInteractionResponse(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	for _, tc := range []struct{ method, params, option, response string }{
 		{"item/tool/requestUserInput", `{"questions":[{"id":"q","question":"Name?"}]}`, `input:{"q":"hello"}`, `{"answers":{"q":{"answers":["hello"]}}}`},
 		{"item/tool/requestUserInput", `{"questions":[{"id":"q"}]}`, `input:{"wrong":"x"}`, ""},

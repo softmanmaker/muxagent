@@ -11,11 +11,13 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSyncComponentsUsesSharedLayoutRegions(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -103,6 +105,7 @@ func TestSyncComponentsUsesSharedLayoutRegions(t *testing.T) {
 }
 
 func TestFailedDetailPanelUsesContentDrivenHeight(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "failure.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Failure\n\n- retry implement\n"), 0o644))
@@ -142,6 +145,7 @@ func TestFailedDetailPanelUsesContentDrivenHeight(t *testing.T) {
 }
 
 func TestArtifactTabUsesFullWidthPreviewSurface(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -182,6 +186,7 @@ func TestArtifactTabUsesFullWidthPreviewSurface(t *testing.T) {
 }
 
 func TestArtifactPreviewWidthTracksTerminalWidth(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -222,6 +227,7 @@ func TestArtifactPreviewWidthTracksTerminalWidth(t *testing.T) {
 }
 
 func TestArtifactTabUsesFullWidthAndFullPreviewHeight(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -262,6 +268,7 @@ func TestArtifactTabUsesFullWidthAndFullPreviewHeight(t *testing.T) {
 }
 
 func TestTimelineDetailUsesSplitSurfaceOnlyWhileRunning(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	buildModel := func(status taskdomain.NodeRunStatus, screen Screen) Model {
 		model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, tempDir, "", nil, "v0.1.0")
@@ -304,6 +311,7 @@ func TestTimelineDetailUsesSplitSurfaceOnlyWhileRunning(t *testing.T) {
 }
 
 func TestWideDetailPanelEditorUsesSoftWidthCap(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, tempDir, "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 180, Height: 32})

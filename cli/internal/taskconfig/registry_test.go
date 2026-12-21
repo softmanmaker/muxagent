@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	appconfig "github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestLoadCatalogSeedsBuiltinModesAndRegistryMetadata(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	catalog, err := LoadCatalog()
 	require.NoError(t, err)
@@ -86,7 +87,7 @@ func TestTaskConfigPathsHonorInjectedRoot(t *testing.T) {
 func TestTaskConfigPathsDeriveFromTaskHome(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv(appconfig.TaskHomeEnv, taskHome)
 
 	taskConfigDir, err := TaskConfigDir()
@@ -102,7 +103,7 @@ func TestTaskConfigRootEnvOverridesTaskHome(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
 	root := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv(appconfig.TaskHomeEnv, taskHome)
 	t.Setenv(taskConfigRootEnv, root)
 
@@ -118,7 +119,7 @@ func TestTaskConfigRootEnvOverridesTaskHome(t *testing.T) {
 func TestLoadCatalogSeedsUserConfigsFromLegacyRoot(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	configPath := writeSimpleUserBundle(t, "reviewer", "reviewer")
 	_, err := SaveRegistry(Registry{
@@ -158,7 +159,7 @@ func TestLoadCatalogSeedsUserConfigsFromLegacyRoot(t *testing.T) {
 
 func TestLoadCatalogKeepsBuiltinsFirstAndAllowsBrokenUserBundles(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	taskConfigDir, err := TaskConfigDir()
 	require.NoError(t, err)
@@ -189,7 +190,7 @@ func TestLoadCatalogKeepsBuiltinsFirstAndAllowsBrokenUserBundles(t *testing.T) {
 
 func TestLoadCatalogSeedsMissingBuiltinConfigAndFollowsPATH(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskConfigRuntimePath(t, "claude")
 
 	taskConfigDir, err := TaskConfigDir()
@@ -225,7 +226,7 @@ func TestLoadCatalogSeedsMissingBuiltinConfigAndFollowsPATH(t *testing.T) {
 
 func TestLoadCatalogBacksUpStaleBuiltinBundleAndRefreshesAssets(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	taskConfigDir, err := TaskConfigDir()
 	require.NoError(t, err)
@@ -256,7 +257,7 @@ func TestLoadCatalogBacksUpStaleBuiltinBundleAndRefreshesAssets(t *testing.T) {
 
 func TestLoadCatalogSeedsRevisionWithoutBackingUpCurrentBuiltinBundle(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	taskConfigDir, err := TaskConfigDir()
 	require.NoError(t, err)
@@ -279,7 +280,7 @@ func TestLoadCatalogSeedsRevisionWithoutBackingUpCurrentBuiltinBundle(t *testing
 
 func TestLoadCatalogPreservesExplicitRuntimeWhenRefreshingBuiltinBundle(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	taskConfigDir, err := TaskConfigDir()
 	require.NoError(t, err)
@@ -299,7 +300,7 @@ func TestLoadCatalogPreservesExplicitRuntimeWhenRefreshingBuiltinBundle(t *testi
 
 func TestLoadCatalogFallsBackWhenBuiltinAliasIsAlreadyUserOwned(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "plan-only-user", "plan-only")
 	_, err := SaveRegistry(Registry{
@@ -332,7 +333,7 @@ func TestLoadCatalogFallsBackWhenBuiltinAliasIsAlreadyUserOwned(t *testing.T) {
 
 func TestLoadCatalogFallsBackWhenBuiltinSingleRunAliasIsAlreadyUserOwned(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "single-run-user", "single-run")
 	_, err := SaveRegistry(Registry{
@@ -365,7 +366,7 @@ func TestLoadCatalogFallsBackWhenBuiltinSingleRunAliasIsAlreadyUserOwned(t *test
 
 func TestLoadCatalogFallsBackWhenBuiltinYoloAliasIsAlreadyUserOwned(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "yolo-user", "yolo")
 	_, err := SaveRegistry(Registry{
@@ -398,7 +399,7 @@ func TestLoadCatalogFallsBackWhenBuiltinYoloAliasIsAlreadyUserOwned(t *testing.T
 
 func TestCloneConfigCreatesUserOwnedCopyFromBuiltin(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	catalog, err := LoadCatalog()
 	require.NoError(t, err)
@@ -425,7 +426,7 @@ func TestCloneConfigCleansUpPartialBundleOnCopyFailure(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	catalog, err := LoadCatalog()
 	require.NoError(t, err)
@@ -453,7 +454,7 @@ func TestCloneConfigCleansUpPartialBundleOnCopyFailure(t *testing.T) {
 
 func TestRenameConfigAliasRenamesUserOwnedDefaultAndRestoresBuiltinDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "custom-default", "custom-default")
 	_, err := SaveRegistry(Registry{
@@ -486,7 +487,7 @@ func TestRenameConfigAliasRenamesUserOwnedDefaultAndRestoresBuiltinDefault(t *te
 
 func TestRenameBuiltinConfigRejected(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	_, err := LoadCatalog()
 	require.NoError(t, err)
@@ -498,7 +499,7 @@ func TestRenameBuiltinConfigRejected(t *testing.T) {
 
 func TestSetDefaultConfigUpdatesRegistry(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "reviewer", "reviewer")
 	_, err := SaveRegistry(Registry{
@@ -551,7 +552,7 @@ func TestSetConfigRuntimePinsBuiltinAndCustomConfigs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			home := t.TempDir()
-			t.Setenv("HOME", home)
+			testhome.Set(t, home)
 			setTaskConfigRuntimePath(t, "codex")
 
 			_, err := LoadCatalog()
@@ -584,7 +585,7 @@ func TestSetConfigRuntimePinsBuiltinAndCustomConfigs(t *testing.T) {
 
 func TestSetBuiltinRuntimesRewritesAllBuiltinConfigs(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskConfigRuntimePath(t, "codex")
 
 	writeSimpleUserBundle(t, "reviewer", "reviewer")
@@ -623,7 +624,7 @@ func TestSetBuiltinRuntimesRewritesAllBuiltinConfigs(t *testing.T) {
 
 func TestSetBuiltinRuntimesIsIdempotent(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskConfigRuntimePath(t, "codex")
 
 	_, err := LoadCatalog()
@@ -646,7 +647,7 @@ func TestSetBuiltinRuntimesIsIdempotent(t *testing.T) {
 
 func TestSetBuiltinRuntimesRejectsInvalidRuntime(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	_, err := LoadCatalog()
 	require.NoError(t, err)
@@ -658,7 +659,7 @@ func TestSetBuiltinRuntimesRejectsInvalidRuntime(t *testing.T) {
 
 func TestSetConfigRuntimeRejectsInvalidConfigWithoutMutatingFile(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskConfigRuntimePath(t, "codex")
 
 	taskConfigDir, err := TaskConfigDir()
@@ -689,7 +690,7 @@ func TestSetConfigRuntimeRejectsInvalidConfigWithoutMutatingFile(t *testing.T) {
 
 func TestDeleteConfigReleasesCustomDefaultAndRestoresBuiltinDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	writeSimpleUserBundle(t, "custom-default", "custom-default")
 	_, err := SaveRegistry(Registry{
@@ -718,7 +719,7 @@ func TestDeleteConfigReleasesCustomDefaultAndRestoresBuiltinDefault(t *testing.T
 
 func TestDeleteBuiltinConfigRejected(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	_, err := LoadCatalog()
 	require.NoError(t, err)
@@ -730,7 +731,7 @@ func TestDeleteBuiltinConfigRejected(t *testing.T) {
 
 func TestLoadRegistryRejectsInvalidPaths(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	regPath, err := RegistryPath()
 	require.NoError(t, err)
@@ -748,7 +749,7 @@ func TestLoadRegistryRejectsInvalidPaths(t *testing.T) {
 
 func TestLoadRegistryRejectsDuplicateBundlePaths(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	regPath, err := RegistryPath()
 	require.NoError(t, err)
@@ -767,7 +768,7 @@ func TestLoadRegistryRejectsDuplicateBundlePaths(t *testing.T) {
 
 func TestBundlePathForConfigPathReturnsRelativeBundlePath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	configPath := writeSimpleUserBundle(t, "reviewer", "reviewer")
 	bundlePath, err := BundlePathForConfigPath(configPath)

@@ -8,10 +8,12 @@ import (
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
 func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	local, remote := net.Pipe()
@@ -81,6 +83,7 @@ func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 }
 
 func TestArchiveSharedThread(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	local, remote := net.Pipe()

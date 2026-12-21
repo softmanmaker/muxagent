@@ -11,6 +11,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	runtimemanager "github.com/LaLanMo/muxagent/cli/internal/runtime/manager"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +22,7 @@ const (
 )
 
 func TestGooseRemoteControlEndToEnd(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	if testing.Short() {
 		t.Skip("skipping real Goose integration test in short mode")
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	"github.com/LaLanMo/muxagent/cli/internal/keyring"
 	runtimemanager "github.com/LaLanMo/muxagent/cli/internal/runtime/manager"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/LaLanMo/muxagent/cli/internal/worktree"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -2180,7 +2181,7 @@ func TestRpcCreateSessionStoresWorktreeRelativeCwd(t *testing.T) {
 	repoRoot := initRelayTestRepoWithCommit(t)
 	subdir := filepath.Join(repoRoot, "packages", "app")
 	require.NoError(t, os.MkdirAll(subdir, 0o755))
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	store := worktree.NewStore(filepath.Join(t.TempDir(), "worktrees.json"))
 	require.NoError(t, store.Load())
@@ -2219,7 +2220,7 @@ func TestRpcCreateSessionCanonicalizesAliasedRepoPaths(t *testing.T) {
 	repoRoot := initRelayTestRepoWithCommit(t)
 	subdir := filepath.Join(repoRoot, "packages", "app")
 	require.NoError(t, os.MkdirAll(subdir, 0o755))
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 
 	aliasRoot := filepath.Join(t.TempDir(), "repo-alias")
 	require.NoError(t, os.Symlink(repoRoot, aliasRoot))

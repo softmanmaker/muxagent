@@ -14,10 +14,12 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	runtimemanager "github.com/LaLanMo/muxagent/cli/internal/runtime/manager"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
 
 func TestOpenCodeRemoteControlEndToEnd(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	if testing.Short() {
 		t.Skip("skipping real OpenCode integration test in short mode")
 	}

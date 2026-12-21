@@ -9,13 +9,14 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTaskConfigScreenLoadsBuiltinsAndBrokenConfigHealth(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	taskConfigDir, err := taskconfig.TaskConfigDir()
@@ -50,7 +51,7 @@ func TestTaskConfigScreenLoadsBuiltinsAndBrokenConfigHealth(t *testing.T) {
 
 func TestTaskConfigScreenRuntimeTogglePersistsSelectionAndUpdatesSummary(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex", "claude")
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, t.TempDir(), "", nil, "v0.1.0")
@@ -99,7 +100,7 @@ func TestTaskConfigScreenRuntimeTogglePersistsSelectionAndUpdatesSummary(t *test
 
 func TestTaskConfigScreenUserConfigLifecycleWithoutCloneFlow(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	catalog, err := taskconfig.LoadCatalog()
@@ -153,7 +154,7 @@ func TestTaskConfigScreenUserConfigLifecycleWithoutCloneFlow(t *testing.T) {
 
 func TestTaskConfigHeaderPrioritizesModeIntent(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	setTaskTUIRuntimePath(t, "codex")
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, t.TempDir(), "", nil, "v0.1.0")

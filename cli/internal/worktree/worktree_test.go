@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -118,10 +119,8 @@ func TestCreate_FromRepoRoot(t *testing.T) {
 	repo := initRepoWithCommit(t)
 
 	// Override HOME so worktrees go to temp dir
-	origHome := os.Getenv("HOME")
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
-	defer os.Setenv("HOME", origHome)
+	testhome.Set(t, tmpHome)
 
 	wtPath, err := Create(repo, "abc12345")
 	require.NoError(t, err)
@@ -159,7 +158,7 @@ func TestCreateFromRef_UsesRequestedCommitInsteadOfRepoHEAD(t *testing.T) {
 	repoHead := gitHead(t, repo)
 	require.NotEqual(t, originalHead, repoHead)
 
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	wtPath, err := CreateFromRef(repo, "from-ref", originalHead)
 	require.NoError(t, err)
 
@@ -171,7 +170,7 @@ func TestCreate_EmptyRepo(t *testing.T) {
 	repo := initRepo(t) // no commit
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testhome.Set(t, tmpHome)
 
 	_, err := Create(repo, "abc12345")
 	require.Error(t, err, "should fail on empty repo (no HEAD)")
@@ -181,7 +180,7 @@ func TestCreate_TwoWorktrees(t *testing.T) {
 	repo := initRepoWithCommit(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testhome.Set(t, tmpHome)
 
 	wtA, err := Create(repo, "wt-aaa")
 	require.NoError(t, err)
@@ -224,7 +223,7 @@ func TestCreate_DuplicateID(t *testing.T) {
 	repo := initRepoWithCommit(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testhome.Set(t, tmpHome)
 
 	_, err := Create(repo, "abc12345")
 	require.NoError(t, err)
@@ -240,7 +239,7 @@ func TestCreate_TightensMuxagentDirectories(t *testing.T) {
 
 	repo := initRepoWithCommit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	muxagentDir := filepath.Join(home, ".muxagent")
 	worktreesDir := filepath.Join(muxagentDir, "worktrees")
@@ -257,7 +256,7 @@ func TestCreate_TightensMuxagentDirectories(t *testing.T) {
 func TestCleanup_RemovesWorktreeAndBranch(t *testing.T) {
 	repo := initRepoWithCommit(t)
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	wtPath, err := Create(repo, "cleanup-check")
 	require.NoError(t, err)
@@ -287,7 +286,7 @@ func TestMirrorCheckout_PreservesSymlinksExecutableBitsAndDeletions(t *testing.T
 	run(t, repo, "git", "add", ".")
 	run(t, repo, "git", "commit", "-m", "seed snapshot files")
 
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	destinationRoot, err := Create(repo, "mirror-destination")
 	require.NoError(t, err)
 
@@ -329,7 +328,7 @@ func TestMirrorCheckout_ExcludesRequestedSubtreeOnly(t *testing.T) {
 	run(t, repo, "git", "add", ".")
 	run(t, repo, "git", "commit", "-m", "seed muxagent subtree")
 
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	destinationRoot, err := Create(repo, "mirror-exclude")
 	require.NoError(t, err)
 

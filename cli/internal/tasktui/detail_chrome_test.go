@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
@@ -18,6 +19,7 @@ import (
 )
 
 func TestLongTaskDescriptionsKeepDetailFooterVisible(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\n\n- keep footer visible\n"), 0o644))
@@ -158,6 +160,7 @@ func TestLongTaskDescriptionsKeepDetailFooterVisible(t *testing.T) {
 }
 
 func TestDetailHeaderShowsWorktreeSummaryAndConnectorFreeStageStrip(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	now := time.Now().UTC()
 
@@ -212,6 +215,7 @@ func TestDetailHeaderShowsWorktreeSummaryAndConnectorFreeStageStrip(t *testing.T
 }
 
 func TestWideDetailHeaderKeepsMeasuredTitleInsideFullWidthFrame(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	longDescription := strings.TrimSpace(strings.Repeat(
 		"Inspect how the detail header behaves when the terminal is intentionally very wide. ",
@@ -242,6 +246,7 @@ func TestWideDetailHeaderKeepsMeasuredTitleInsideFullWidthFrame(t *testing.T) {
 }
 
 func TestDetailHeaderShowsDirectParentLineage(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, tempDir, "", nil, "v0.1.0")

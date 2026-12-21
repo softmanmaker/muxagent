@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
@@ -18,6 +19,7 @@ import (
 )
 
 func TestApprovalScreenShowsExpandedArtifactsPaneAndPreview(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	planPath := filepath.Join(tempDir, "plan.md")
 	apiPath := filepath.Join(tempDir, "api.md")
@@ -62,6 +64,7 @@ func TestApprovalScreenShowsExpandedArtifactsPaneAndPreview(t *testing.T) {
 }
 
 func TestRunningDetailLetsUserSwitchArtifactSelection(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	oldPath := filepath.Join(tempDir, "old.md")
 	newPath := filepath.Join(tempDir, "new.md")
@@ -102,6 +105,7 @@ func TestRunningDetailLetsUserSwitchArtifactSelection(t *testing.T) {
 }
 
 func TestCompletedTaskOpenedFromListShowsArtifactsPaneImmediately(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n"), 0o644))
@@ -139,6 +143,7 @@ func TestCompletedTaskOpenedFromListShowsArtifactsPaneImmediately(t *testing.T) 
 }
 
 func TestTabSwitchingBetweenTimelineAndArtifacts(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -178,6 +183,7 @@ func TestTabSwitchingBetweenTimelineAndArtifacts(t *testing.T) {
 }
 
 func TestClarificationPanelVisibleAfterTabRoundTrip(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	art1 := filepath.Join(tempDir, "review-1.md")
 	art2 := filepath.Join(tempDir, "implementation-1.md")
@@ -241,6 +247,7 @@ func TestClarificationPanelVisibleAfterTabRoundTrip(t *testing.T) {
 }
 
 func TestClarificationArtifactsIncludePendingInputMarkdownWithoutPrioritizingIt(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	reviewPath := filepath.Join(tempDir, "review.md")
 	inputPath := filepath.Join(taskstore.RunDir(tempDir, "task-1", "run-2"), "input.md")
@@ -288,6 +295,7 @@ func TestClarificationArtifactsIncludePendingInputMarkdownWithoutPrioritizingIt(
 }
 
 func TestFollowUpApprovalArtifactsExcludeInheritedParentArtifacts(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	parentTaskID := "parent-task-12345678"
 	childTaskID := "child-task-87654321"
@@ -338,6 +346,7 @@ func TestFollowUpApprovalArtifactsExcludeInheritedParentArtifacts(t *testing.T) 
 }
 
 func TestApprovalDefaultsAndTimelineHintIgnoreInheritedParentArtifacts(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	parentTaskID := "parent-task-12345678"
 	childTaskID := "child-task-87654321"
@@ -374,6 +383,7 @@ func TestApprovalDefaultsAndTimelineHintIgnoreInheritedParentArtifacts(t *testin
 }
 
 func TestArtifactTabCyclesViaTab(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -415,6 +425,7 @@ func TestArtifactTabCyclesViaTab(t *testing.T) {
 }
 
 func TestArtifactsTabFocusCycleAcrossDetailScreens(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tests := []struct {
 		name               string
 		screen             Screen
@@ -520,6 +531,7 @@ func TestArtifactsTabFocusCycleAcrossDetailScreens(t *testing.T) {
 }
 
 func TestApprovalArtifactsPaneIgnoresEnterConfirm(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := artifactTabTestModel(t, ScreenApproval, taskdomain.TaskStatusAwaitingUser, taskruntime.InputKindHumanNode)
 	model.approval.choice = 1
 
@@ -534,6 +546,7 @@ func TestApprovalArtifactsPaneIgnoresEnterConfirm(t *testing.T) {
 }
 
 func TestArtifactCopyCopiesPathAndRawContents(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	capturePath := installFakeClipboard(t)
 	model := artifactTabTestModel(t, ScreenComplete, taskdomain.TaskStatusDone, "")
 	wantPath := selectedArtifactPath(model.artifactItems, model.artifactIndex)
@@ -557,6 +570,7 @@ func TestArtifactCopyCopiesPathAndRawContents(t *testing.T) {
 }
 
 func TestArtifactCopyShowsTransientFooterFeedback(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	_ = installFakeClipboard(t)
 	model := artifactTabTestModel(t, ScreenComplete, taskdomain.TaskStatusDone, "")
 
@@ -578,6 +592,7 @@ func TestArtifactCopyShowsTransientFooterFeedback(t *testing.T) {
 }
 
 func TestArtifactPreviewCopyShowsTransientFooterFeedback(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	_ = installFakeClipboard(t)
 	model := artifactTabTestModel(t, ScreenComplete, taskdomain.TaskStatusDone, "")
 
@@ -602,6 +617,7 @@ func TestArtifactPreviewCopyShowsTransientFooterFeedback(t *testing.T) {
 }
 
 func TestCompletedArtifactsFooterUsesContinueHintWhenFollowUpHidden(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := artifactTabTestModel(t, ScreenComplete, taskdomain.TaskStatusDone, "")
 	model.followUp.hidden = true
 	model.syncComponents()
@@ -622,6 +638,7 @@ func TestCompletedArtifactsFooterUsesContinueHintWhenFollowUpHidden(t *testing.T
 }
 
 func TestArtifactCopyFailureBannerClearsOnSelectionChange(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	setTaskTUIRuntimePath(t)
 
 	tempDir := t.TempDir()
@@ -659,6 +676,7 @@ func TestArtifactCopyFailureBannerClearsOnSelectionChange(t *testing.T) {
 }
 
 func TestArtifactCopyFailureClearsSuccessFeedback(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	_ = installFakeClipboard(t)
 	model := artifactTabTestModel(t, ScreenComplete, taskdomain.TaskStatusDone, "")
 
@@ -680,6 +698,7 @@ func TestArtifactCopyFailureClearsSuccessFeedback(t *testing.T) {
 }
 
 func TestArtifactPaneFocusReusesSharedDividerWithoutShiftingPreview(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -728,6 +747,7 @@ func TestArtifactPaneFocusReusesSharedDividerWithoutShiftingPreview(t *testing.T
 }
 
 func TestTabHintShowsInFooter(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n"), 0o644))
@@ -754,6 +774,7 @@ func TestTabHintShowsInFooter(t *testing.T) {
 }
 
 func TestArtifactPaneShowsCompactFileWindow(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	model.artifactItems = []artifactItem{
 		{Label: "one"}, {Label: "two"}, {Label: "three"}, {Label: "four"}, {Label: "five"}, {Label: "six"}, {Label: "seven"},
@@ -814,6 +835,7 @@ func TestFormatArtifactFileLabel(t *testing.T) {
 }
 
 func TestRenderArtifactFileLinesShowsSuffixVisibleSelectedRow(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	model.artifactItems = []artifactItem{{DisplayPath: ".muxagent/tasks/83c937d0/runs/1735cafc/plan-1.md"}}
 	model.artifactIndex = 0
@@ -824,6 +846,7 @@ func TestRenderArtifactFileLinesShowsSuffixVisibleSelectedRow(t *testing.T) {
 }
 
 func TestRenderArtifactFileLinesShowsNodeRunGroupHeaders(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	model.artifactItems = []artifactItem{
 		{SourceLabel: "draft_plan (#1)", DisplayPath: "plan.md"},
@@ -840,6 +863,7 @@ func TestRenderArtifactFileLinesShowsNodeRunGroupHeaders(t *testing.T) {
 }
 
 func TestArtifactPaneLabelsFilesWithSourceNodeAndIteration(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	firstPlan := filepath.Join(tempDir, ".muxagent", "tasks", "task-1", "todo-first.md")
 	secondPlan := filepath.Join(tempDir, ".muxagent", "tasks", "task-1", "todo-second.md")
@@ -871,6 +895,7 @@ func TestArtifactPaneLabelsFilesWithSourceNodeAndIteration(t *testing.T) {
 }
 
 func TestApprovalArtifactsStayGroupedWithoutPrioritizingLatestPlan(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	oldPlan := filepath.Join(tempDir, "old-plan.md")
 	oldReview := filepath.Join(tempDir, "old-review.md")
@@ -922,6 +947,7 @@ func TestApprovalArtifactsStayGroupedWithoutPrioritizingLatestPlan(t *testing.T)
 }
 
 func TestMarkdownArtifactPreviewRendersMarkdownInsteadOfRawSource(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "summary.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Summary\n\n- Ship it\n"), 0o644))
@@ -949,6 +975,7 @@ func TestMarkdownArtifactPreviewRendersMarkdownInsteadOfRawSource(t *testing.T) 
 }
 
 func TestMarkdownArtifactPreviewFormatsDocumentStructure(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "notes.md")
 	content := "# Release Notes\n\n## Highlights\n\n- Faster startup\n- Better preview\n\n> Review before shipping.\n\n```go\nfmt.Println(\"ok\")\n```\n"

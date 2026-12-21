@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestPlatform(t *testing.T) {
@@ -95,7 +97,7 @@ func TestBinDir_TightensDirectoryPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	root := filepath.Join(home, ".muxagent")
 	bin := filepath.Join(root, "bin")

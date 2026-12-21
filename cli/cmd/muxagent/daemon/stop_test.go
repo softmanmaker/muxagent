@@ -8,11 +8,12 @@ import (
 	"testing"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestHandleStopTransportFailure_RetainsStateForLiveProcess(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	statePath := filepath.Join(home, ".muxagent", "daemon.state.json")
 	lockPath := filepath.Join(home, ".muxagent", "daemon.state.json.lock")
@@ -45,7 +46,7 @@ func TestHandleStopTransportFailure_RetainsStateForLiveProcess(t *testing.T) {
 
 func TestHandleStopTransportFailure_CleansStateForDeadProcess(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	statePath := filepath.Join(home, ".muxagent", "daemon.state.json")
 	lockPath := filepath.Join(home, ".muxagent", "daemon.state.json.lock")

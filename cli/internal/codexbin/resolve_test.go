@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/LaLanMo/muxagent/cli/internal/config"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestResolve_EnvOverride(t *testing.T) {
@@ -28,7 +29,7 @@ func TestResolve_EnvOverride(t *testing.T) {
 
 func TestResolve_ManagedPathExists(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testhome.Set(t, dir)
 
 	managedBin, err := ManagedPath()
 	if err != nil {
@@ -53,7 +54,7 @@ func TestResolve_ManagedPathExists(t *testing.T) {
 
 func TestResolve_RelativePathExists(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testhome.Set(t, dir)
 	exePath := filepath.Join(dir, "muxagent")
 
 	prev := currentExecutablePath
@@ -79,7 +80,7 @@ func TestResolve_RelativePathExists(t *testing.T) {
 
 func TestResolveManaged_SkipsRelativePath(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("HOME", dir)
+	testhome.Set(t, dir)
 	exePath := filepath.Join(dir, "muxagent")
 
 	prev := currentExecutablePath

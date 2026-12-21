@@ -14,11 +14,12 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/config"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	runtimeacp "github.com/LaLanMo/muxagent/cli/internal/runtime/acp"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestResolveSettings_ClaudeInjectsWrapper(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Chdir(t.TempDir())
 
 	managedBin, err := acpbin.ManagedPath()
@@ -49,7 +50,7 @@ func TestResolveSettings_ClaudeInjectsWrapper(t *testing.T) {
 
 func TestResolveSettings_UsesSessionStartupCWDWhenRuntimeCWDUnset(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Chdir(t.TempDir())
 	t.Setenv("MUXAGENT_RUNTIMES_CODEX_COMMAND", filepath.Join(home, "codex-acp"))
 
@@ -86,7 +87,7 @@ func TestResolveSettings_UsesSessionStartupCWDWhenRuntimeCWDUnset(t *testing.T) 
 
 func TestResolveSettings_PrefersConfiguredRuntimeCWDOverSessionStartupCWD(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Chdir(t.TempDir())
 	command := filepath.Join(home, "codex-acp")
 	t.Setenv("MUXAGENT_RUNTIMES_CODEX_COMMAND", command)
@@ -111,6 +112,7 @@ func TestResolveSettings_PrefersConfiguredRuntimeCWDOverSessionStartupCWD(t *tes
 }
 
 func TestResolveSettings_OpenCodeDefaultsToACPCommand(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	m := New(cfg)
 
@@ -130,6 +132,7 @@ func TestResolveSettings_OpenCodeDefaultsToACPCommand(t *testing.T) {
 }
 
 func TestResolveSettings_CopilotDefaultsToACPCommand(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	m := New(cfg)
 
@@ -149,6 +152,7 @@ func TestResolveSettings_CopilotDefaultsToACPCommand(t *testing.T) {
 }
 
 func TestResolveSettings_GeminiDefaultsToACPCommand(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	m := New(cfg)
 
@@ -168,6 +172,7 @@ func TestResolveSettings_GeminiDefaultsToACPCommand(t *testing.T) {
 }
 
 func TestResolveSettings_GooseDefaultsToACPCommand(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	m := New(cfg)
 
@@ -188,7 +193,7 @@ func TestResolveSettings_GooseDefaultsToACPCommand(t *testing.T) {
 
 func TestSelectRuntimeStartupCWD_FallsBackToHome(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	got := selectRuntimeStartupCWD("", "")
 	if got != home {
@@ -308,6 +313,7 @@ func TestShouldRetryRuntimeCallForStaleTransportErrors(t *testing.T) {
 }
 
 func TestLoadSessionRetiresStaleRuntimeBeforeRetry(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("MUXAGENT_RUNTIMES_CODEX_COMMAND", "/definitely/missing-codex-acp")
 
 	cfg := config.Default()
@@ -347,6 +353,7 @@ func TestLoadSessionRetiresStaleRuntimeBeforeRetry(t *testing.T) {
 }
 
 func TestNewSessionRetiresStaleRuntimeBeforeRetry(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("MUXAGENT_RUNTIMES_CODEX_COMMAND", "/definitely/missing-codex-acp")
 
 	cfg := config.Default()
@@ -391,7 +398,7 @@ func TestNewSessionRetiresStaleRuntimeBeforeRetry(t *testing.T) {
 
 func TestPromptReloadsStoredSessionWhenRuntimeDoesNotKnowSession(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	m := New(cfg)
@@ -457,6 +464,7 @@ func TestPromptReloadsStoredSessionWhenRuntimeDoesNotKnowSession(t *testing.T) {
 }
 
 func TestResolveSessionsReturnsRestartFailureAfterRetiringStaleRuntime(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("MUXAGENT_RUNTIMES_CODEX_COMMAND", "/definitely/missing-codex-acp")
 
 	cfg := config.Default()
@@ -496,7 +504,7 @@ func TestResolveSessionsReturnsRestartFailureAfterRetiringStaleRuntime(t *testin
 
 func TestResolveSessionsUsesStoredConfigOptionsAfterManagerRestart(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	m1 := New(cfg)
@@ -550,7 +558,7 @@ func TestResolveSessionsUsesStoredConfigOptionsAfterManagerRestart(t *testing.T)
 
 func TestResolveSessionsFallsBackToStoredSnapshotsWhenSessionListUnsupported(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	modeCategory := "mode"
@@ -608,7 +616,7 @@ func writePersistedSessionSnapshot(t *testing.T, cfg config.Config, runtime conf
 
 func TestResolveSessionsIncludesExplicitSnapshotTargetsWhenRuntimeListOmitsThem(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	writePersistedSessionSnapshot(t, cfg, config.RuntimeCodex, "session-targeted", "/tmp/targeted", nil)
@@ -641,7 +649,7 @@ func TestResolveSessionsIncludesExplicitSnapshotTargetsWhenRuntimeListOmitsThem(
 
 func TestResolveSessionsWithEmptyIDsReturnsNothing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	m := New(cfg)
@@ -667,7 +675,7 @@ func TestResolveSessionsWithEmptyIDsReturnsNothing(t *testing.T) {
 
 func TestSetModePersistsStoredConfigSnapshot(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	modeCategory := "mode"
@@ -726,7 +734,7 @@ func TestSetModePersistsStoredConfigSnapshot(t *testing.T) {
 
 func TestSetModeBootstrapsStoredModeSnapshotWhenMissing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	m1 := New(cfg)
@@ -768,7 +776,7 @@ func TestSetModeBootstrapsStoredModeSnapshotWhenMissing(t *testing.T) {
 }
 
 func TestNewSessionEnrichesModeConfigFromRuntimeCatalog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	modelCategory := "model"
 	m := New(cfg)
@@ -826,6 +834,7 @@ func TestNewSessionEnrichesModeConfigFromRuntimeCatalog(t *testing.T) {
 }
 
 func TestNewSessionEnrichesOpenCodeModeConfigFromRuntimeCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	modelCategory := "model"
 	m := New(cfg)
@@ -883,6 +892,7 @@ func TestNewSessionEnrichesOpenCodeModeConfigFromRuntimeCatalog(t *testing.T) {
 }
 
 func TestLoadSessionEnrichesModeConfigFromStoredSnapshotAndRuntimeCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	modelCategory := "model"
 	m := New(cfg)
@@ -939,6 +949,7 @@ func TestLoadSessionEnrichesModeConfigFromStoredSnapshotAndRuntimeCatalog(t *tes
 }
 
 func TestLoadSessionScopedDoesNotMutateSnapshotFromReplayEvents(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	cfg := config.Default()
 	originalUpdatedAt := time.Date(2026, 4, 27, 9, 0, 0, 0, time.UTC)
 	m := New(cfg)
@@ -1032,7 +1043,7 @@ func TestMergeConfigOptionsByIDPreservesExistingChoicesWhenIncomingStubOnlyChang
 
 func TestResolveSessionsMergesRuntimeConfigOptionsWithStoredSnapshot(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	modeCategory := "mode"
@@ -1118,7 +1129,7 @@ func TestResolveSessionsMergesRuntimeConfigOptionsWithStoredSnapshot(t *testing.
 
 func TestCaptureSessionSnapshotFromModeEventBootstrapsModeWhenMissing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	m := New(cfg)
@@ -1143,7 +1154,7 @@ func TestCaptureSessionSnapshotFromModeEventBootstrapsModeWhenMissing(t *testing
 
 func TestResolveSessionsScopesStoredSnapshotsByRuntime(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	cfg := config.Default()
 	modeCategory := "mode"
@@ -1191,6 +1202,7 @@ func TestResolveSessionsScopesStoredSnapshotsByRuntime(t *testing.T) {
 }
 
 func TestRuntimeListIncludesOpenCodeCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	opencodeBin := filepath.Join(binDir, "opencode")
 	if err := os.WriteFile(opencodeBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1234,6 +1246,7 @@ func TestRuntimeListIncludesOpenCodeCatalog(t *testing.T) {
 }
 
 func TestRuntimeListIncludesGooseCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	gooseBin := filepath.Join(binDir, "goose")
 	if err := os.WriteFile(gooseBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1276,6 +1289,7 @@ func TestRuntimeListIncludesGooseCatalog(t *testing.T) {
 }
 
 func TestRuntimeListIncludesGeminiCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	geminiBin := filepath.Join(binDir, "gemini")
 	if err := os.WriteFile(geminiBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1318,6 +1332,7 @@ func TestRuntimeListIncludesGeminiCatalog(t *testing.T) {
 }
 
 func TestRuntimeListIncludesCopilotCatalog(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	copilotBin := filepath.Join(binDir, "copilot")
 	if err := os.WriteFile(copilotBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1360,6 +1375,7 @@ func TestRuntimeListIncludesCopilotCatalog(t *testing.T) {
 }
 
 func TestRuntimeListMarksCopilotNotReadyWhenUnavailable(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
 	m := New(config.Default())
@@ -1381,6 +1397,7 @@ func TestRuntimeListMarksCopilotNotReadyWhenUnavailable(t *testing.T) {
 }
 
 func TestRuntimeListMarksGeminiNotReadyWhenUnavailable(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
 	m := New(config.Default())
@@ -1402,6 +1419,7 @@ func TestRuntimeListMarksGeminiNotReadyWhenUnavailable(t *testing.T) {
 }
 
 func TestRuntimeListMarksGooseNotReadyWhenUnavailable(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
 	m := New(config.Default())
@@ -1423,6 +1441,7 @@ func TestRuntimeListMarksGooseNotReadyWhenUnavailable(t *testing.T) {
 }
 
 func TestRuntimeListMarksConfiguredCopilotCommandReady(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	custom := filepath.Join(binDir, "custom-copilot")
 	if err := os.WriteFile(custom, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1454,6 +1473,7 @@ func TestRuntimeListMarksConfiguredCopilotCommandReady(t *testing.T) {
 }
 
 func TestRuntimeListMarksConfiguredGeminiCommandReady(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	custom := filepath.Join(binDir, "custom-gemini")
 	if err := os.WriteFile(custom, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1485,6 +1505,7 @@ func TestRuntimeListMarksConfiguredGeminiCommandReady(t *testing.T) {
 }
 
 func TestRuntimeListMarksConfiguredGooseCommandReady(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	custom := filepath.Join(binDir, "custom-goose")
 	if err := os.WriteFile(custom, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
@@ -1516,6 +1537,7 @@ func TestRuntimeListMarksConfiguredGooseCommandReady(t *testing.T) {
 }
 
 func TestRuntimeListMarksOpenCodeNotReadyWhenUnavailable(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
 	m := New(config.Default())
@@ -1537,6 +1559,7 @@ func TestRuntimeListMarksOpenCodeNotReadyWhenUnavailable(t *testing.T) {
 }
 
 func TestRuntimeListMarksConfiguredOpenCodeCommandReady(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	binDir := t.TempDir()
 	custom := filepath.Join(binDir, "custom-opencode")
 	if err := os.WriteFile(custom, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {

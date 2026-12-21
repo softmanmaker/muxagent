@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/LaLanMo/muxagent/cli/internal/gitstatus"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 // gitCmd and repo helpers are local so these tests can construct temp repos
@@ -81,6 +82,7 @@ func TestWorkspaceGitStatusNotAGitRepo(t *testing.T) {
 }
 
 func TestWorkspaceGitStatusCleanRepo(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	server := newTestServer(t)
 	defer func() { _ = server.Shutdown(context.Background(), false) }()
 
@@ -119,6 +121,7 @@ func TestWorkspaceGitStatusCleanRepo(t *testing.T) {
 }
 
 func TestWorkspaceGitStatusMixedChanges(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	server := newTestServer(t)
 	defer func() { _ = server.Shutdown(context.Background(), false) }()
 
@@ -190,7 +193,7 @@ func TestWorkspaceGitStatusWorktreeRoles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("eval fake home: %v", err)
 	}
-	t.Setenv("HOME", fakeHome)
+	testhome.Set(t, fakeHome)
 	managedParent := filepath.Join(fakeHome, ".muxagent", "worktrees", repoHash)
 	if err := os.MkdirAll(managedParent, 0o755); err != nil {
 		t.Fatalf("mkdir managed parent: %v", err)
@@ -274,6 +277,7 @@ func TestWorkspaceGitStatusPathMissing(t *testing.T) {
 }
 
 func TestCheckoutStatusRejectsForeignPath(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	server := newTestServer(t)
 	defer func() { _ = server.Shutdown(context.Background(), false) }()
 

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestOpenDaemonLogFile_TightensParentDirPermissions(t *testing.T) {
@@ -13,7 +15,7 @@ func TestOpenDaemonLogFile_TightensParentDirPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	dir := filepath.Join(home, ".muxagent")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

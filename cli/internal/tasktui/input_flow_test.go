@@ -10,11 +10,13 @@ import (
 
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestModelOpensAwaitingTaskIntoApprovalScreen(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\n"), 0o644))
@@ -62,6 +64,7 @@ func TestModelOpensAwaitingTaskIntoApprovalScreen(t *testing.T) {
 }
 
 func TestModelHandlesClarificationEvent(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{
 		events: make(chan taskruntime.RunEvent, 8),
 	}
@@ -109,6 +112,7 @@ func TestModelHandlesClarificationEvent(t *testing.T) {
 }
 
 func TestModelOpensAwaitingTaskIntoClarificationScreen(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	view := taskdomain.TaskView{
 		Task:            taskdomain.Task{ID: "task-1", Description: "Implement login"},
 		Status:          taskdomain.TaskStatusAwaitingUser,
@@ -156,6 +160,7 @@ func TestModelOpensAwaitingTaskIntoClarificationScreen(t *testing.T) {
 }
 
 func TestClarificationMultiSelectSubmitsArrayAnswers(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -215,6 +220,7 @@ func TestClarificationMultiSelectSubmitsArrayAnswers(t *testing.T) {
 }
 
 func TestClarificationMultiSelectOtherSubmitsCustomAnswer(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -271,6 +277,7 @@ func TestClarificationMultiSelectOtherSubmitsCustomAnswer(t *testing.T) {
 }
 
 func TestClarificationMultiQuestionHeaderNavigationAndSubmitGuard(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -360,6 +367,7 @@ func TestClarificationMultiQuestionHeaderNavigationAndSubmitGuard(t *testing.T) 
 }
 
 func TestClarificationOtherRowUsesCtrlPNForQuestionNavigation(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -428,6 +436,7 @@ func TestClarificationOtherRowUsesCtrlPNForQuestionNavigation(t *testing.T) {
 }
 
 func TestClarificationOtherInputIsAlwaysVisible(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tests := []struct {
 		name     string
 		question taskdomain.ClarificationQuestion
@@ -500,6 +509,7 @@ func TestClarificationOtherInputIsAlwaysVisible(t *testing.T) {
 }
 
 func TestClarificationFooterRemainsVisibleWithManyOptionsAndOtherInput(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
@@ -550,6 +560,7 @@ func TestClarificationFooterRemainsVisibleWithManyOptionsAndOtherInput(t *testin
 }
 
 func TestClarificationFooterDoesNotContainQuestionPanel(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
@@ -592,6 +603,7 @@ func TestClarificationFooterDoesNotContainQuestionPanel(t *testing.T) {
 }
 
 func TestClarificationWithoutArtifactsDoesNotRenderArtifactLauncher(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 149, Height: 39})
@@ -643,6 +655,7 @@ func TestClarificationWithoutArtifactsDoesNotRenderArtifactLauncher(t *testing.T
 }
 
 func TestClarificationTabReachesVisibleArtifactPane(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\nhello\n"), 0o644))
@@ -697,6 +710,7 @@ func TestClarificationTabReachesVisibleArtifactPane(t *testing.T) {
 }
 
 func TestClarificationCommandErrorKeepsInputVisibleAndShowsError(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
@@ -752,6 +766,7 @@ func TestClarificationCommandErrorKeepsInputVisibleAndShowsError(t *testing.T) {
 }
 
 func TestClarificationNodeStartedClearsSubmittedInputAndShowsRunningState(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -800,6 +815,7 @@ func TestClarificationNodeStartedClearsSubmittedInputAndShowsRunningState(t *tes
 }
 
 func TestSubmittingClarificationIgnoresUnrelatedNodeProgress(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	model := NewModel(&fakeService{events: make(chan taskruntime.RunEvent, 8)}, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 28})
 	model = next.(Model)
@@ -839,6 +855,7 @@ func TestSubmittingClarificationIgnoresUnrelatedNodeProgress(t *testing.T) {
 }
 
 func TestFocusedFeedbackRowTakesPriorityOverArtifactPaneKeys(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\n"), 0o644))
@@ -875,6 +892,7 @@ func TestFocusedFeedbackRowTakesPriorityOverArtifactPaneKeys(t *testing.T) {
 }
 
 func TestFocusedResponseEditorShiftTabTogglesDetailTabs(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\n"), 0o644))
@@ -966,6 +984,7 @@ func TestFocusedResponseEditorShiftTabTogglesDetailTabs(t *testing.T) {
 }
 
 func TestFocusedResponseEditorTabRoundTripOnArtifactsRefocusesInput(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tempDir := t.TempDir()
 	artifactPath := filepath.Join(tempDir, "plan.md")
 	require.NoError(t, os.WriteFile(artifactPath, []byte("# Plan\n"), 0o644))
@@ -1076,6 +1095,7 @@ func TestFocusedResponseEditorTabRoundTripOnArtifactsRefocusesInput(t *testing.T
 }
 
 func TestApprovalFeedbackRowEnterInsertsNewlineAndActionRowSubmits(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -1142,6 +1162,7 @@ func TestApprovalFeedbackRowEnterInsertsNewlineAndActionRowSubmits(t *testing.T)
 }
 
 func TestApprovalWithFeedbackUpdatesLabelsAndCanApprove(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -1189,6 +1210,7 @@ func TestApprovalWithFeedbackUpdatesLabelsAndCanApprove(t *testing.T) {
 }
 
 func TestApprovalTypingOnlyMutatesFeedbackRow(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})
@@ -1229,6 +1251,7 @@ func TestApprovalTypingOnlyMutatesFeedbackRow(t *testing.T) {
 }
 
 func TestClarificationOtherRowEnterInsertsNewlineAndContinueSubmits(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 32})

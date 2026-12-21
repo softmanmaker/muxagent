@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 )
 
 func TestSaveState_TightensParentDirPermissions(t *testing.T) {
@@ -14,7 +16,7 @@ func TestSaveState_TightensParentDirPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	dir := filepath.Join(home, ".muxagent")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -35,7 +37,7 @@ func TestAcquireLock_TightensParentDirPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	dir := filepath.Join(home, ".muxagent")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -61,7 +63,7 @@ func TestSaveTaskLaunchPreferences_UsesTightPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	path, err := SaveTaskLaunchPreferences(TaskLaunchPreferences{UseWorktree: true})
 	if err != nil {
@@ -79,7 +81,7 @@ func TestSaveTaskLaunchPreferences_UsesTightPermissions(t *testing.T) {
 
 func TestLoadTaskLaunchPreferences_FallsBackToFalse(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	if got := LoadTaskLaunchPreferences(); got.UseWorktree {
 		t.Fatalf("missing preferences should default to false")
@@ -104,7 +106,7 @@ func TestLoadTaskLaunchPreferences_FallsBackToFalse(t *testing.T) {
 func TestTaskLaunchPreferencesPathUsesTaskHomeOverride(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv(TaskHomeEnv, taskHome)
 
 	path, err := TaskLaunchPreferencesPath()
@@ -121,7 +123,7 @@ func TestTaskLaunchPreferencesPathUsesTaskHomeOverride(t *testing.T) {
 func TestSaveAndLoadTaskLaunchPreferencesUseTaskHomeOverride(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 	t.Setenv(TaskHomeEnv, taskHome)
 
 	path, err := SaveTaskLaunchPreferences(TaskLaunchPreferences{UseWorktree: true})
@@ -141,7 +143,7 @@ func TestSaveAndLoadTaskLaunchPreferencesUseTaskHomeOverride(t *testing.T) {
 func TestLoadTaskLaunchPreferencesSeedsFromLegacyRoot(t *testing.T) {
 	home := t.TempDir()
 	taskHome := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	legacyPath := filepath.Join(home, ".muxagent", "task-launch-preferences.json")
 	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
@@ -166,7 +168,7 @@ func TestLoadTaskLaunchPreferencesSeedsFromLegacyRoot(t *testing.T) {
 
 func TestSaveStartupUpdateState_RoundTrips(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	now := time.Date(2026, time.March, 31, 12, 0, 0, 0, time.UTC)
 	want := StartupUpdateState{
@@ -201,7 +203,7 @@ func TestSaveStartupUpdateState_UsesTightPermissions(t *testing.T) {
 	}
 
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	path, err := SaveStartupUpdateState(StartupUpdateState{SkippedVersion: "v1.2.3"})
 	if err != nil {
@@ -219,7 +221,7 @@ func TestSaveStartupUpdateState_UsesTightPermissions(t *testing.T) {
 
 func TestLoadStartupUpdateState_FallsBackToZeroValue(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testhome.Set(t, home)
 
 	if got := LoadStartupUpdateState(); !got.LastCheckedAt.IsZero() || !got.LastFailedAt.IsZero() || got.SkippedVersion != "" {
 		t.Fatalf("missing state should return zero value, got %#v", got)

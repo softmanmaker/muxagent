@@ -12,12 +12,13 @@ import (
 	"github.com/LaLanMo/muxagent/cli/internal/taskconfig"
 	"github.com/LaLanMo/muxagent/cli/internal/taskdomain"
 	"github.com/LaLanMo/muxagent/cli/internal/taskruntime"
+	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestModelRendersTaskListAndNewTaskModal(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 
 	service := &fakeService{
@@ -55,6 +56,7 @@ func TestModelRendersTaskListAndNewTaskModal(t *testing.T) {
 }
 
 func TestNewTaskFooterKeepsStartHintVisibleOnNarrowTerminal(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
@@ -69,7 +71,7 @@ func TestNewTaskFooterKeepsStartHintVisibleOnNarrowTerminal(t *testing.T) {
 }
 
 func TestModelViewUsesThemeBackgroundColor(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{
 		events: make(chan taskruntime.RunEvent, 8),
 	}
@@ -85,6 +87,7 @@ func TestModelViewUsesThemeBackgroundColor(t *testing.T) {
 }
 
 func TestTaskListHeaderShowsVersionRevisionAndCwd(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(
 		service,
@@ -109,7 +112,7 @@ func TestTaskListHeaderShowsVersionRevisionAndCwd(t *testing.T) {
 }
 
 func TestTaskListCompactHeaderShowsCwdWithoutConfigOrRuntime(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 60, Height: 24})
@@ -123,6 +126,7 @@ func TestTaskListCompactHeaderShowsCwdWithoutConfigOrRuntime(t *testing.T) {
 }
 
 func TestTaskListHeaderMuxMatchesAgentColor(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	tests := []struct {
 		name    string
 		width   int
@@ -156,6 +160,7 @@ func TestTaskListHeaderMuxMatchesAgentColor(t *testing.T) {
 }
 
 func TestTaskListScreenUsesFirstLineForMultilineDescriptions(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
@@ -186,6 +191,7 @@ func TestTaskListScreenUsesFirstLineForMultilineDescriptions(t *testing.T) {
 }
 
 func TestModelSubmitsNewTaskCommand(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{
 		events: make(chan taskruntime.RunEvent, 8),
 	}
@@ -208,6 +214,7 @@ func TestModelSubmitsNewTaskCommand(t *testing.T) {
 }
 
 func TestNewTaskCyclesToNextTaskConfigViaHotkey(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModelWithCatalog(service, "/tmp/project", &taskconfig.Catalog{
 		DefaultAlias: taskconfig.DefaultAlias,
@@ -229,6 +236,7 @@ func TestNewTaskCyclesToNextTaskConfigViaHotkey(t *testing.T) {
 }
 
 func TestNewTaskModalShowsWorktreeStatusAndToggleActionWhenAvailable(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	model.worktreeLaunchAvailable = true
@@ -244,6 +252,7 @@ func TestNewTaskModalShowsWorktreeStatusAndToggleActionWhenAvailable(t *testing.
 }
 
 func TestNewTaskToggleWorktreeDispatchesAndRemembersSelection(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "./taskflow.yaml", &taskconfig.Config{Runtime: appconfig.RuntimeCodex}, "v0.1.0")
 	model.worktreeLaunchAvailable = true
@@ -273,6 +282,7 @@ func TestNewTaskToggleWorktreeDispatchesAndRemembersSelection(t *testing.T) {
 }
 
 func TestNewTaskReopensWithRememberedWorktreePreference(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	model.worktreeLaunchAvailable = true
@@ -293,6 +303,7 @@ func TestNewTaskReopensWithRememberedWorktreePreference(t *testing.T) {
 }
 
 func TestModelSubmitsSelectedTaskConfigAlias(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModelWithCatalog(service, "/tmp/project", &taskconfig.Catalog{
 		DefaultAlias: taskconfig.DefaultAlias,
@@ -318,6 +329,7 @@ func TestModelSubmitsSelectedTaskConfigAlias(t *testing.T) {
 }
 
 func TestStartTaskCommandErrorReturnsToFormEditorAndPreservesInput(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "./taskflow.yaml", &taskconfig.Config{Runtime: appconfig.RuntimeClaudeCode}, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -351,6 +363,7 @@ func TestStartTaskCommandErrorReturnsToFormEditorAndPreservesInput(t *testing.T)
 }
 
 func TestNewTaskTextAreaGrowsOnCtrlJAndPreservesFirstLine(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -383,6 +396,7 @@ func TestNewTaskTextAreaGrowsOnCtrlJAndPreservesFirstLine(t *testing.T) {
 }
 
 func TestNewTaskEscFromFormEditorCancelsAndResetsInput(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -402,6 +416,7 @@ func TestNewTaskEscFromFormEditorCancelsAndResetsInput(t *testing.T) {
 }
 
 func TestNewTaskTabDoesNotStartTask(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -420,6 +435,7 @@ func TestNewTaskTabDoesNotStartTask(t *testing.T) {
 }
 
 func TestNewTaskEnterDoesNothingWhenDescriptionEmpty(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -437,6 +453,7 @@ func TestNewTaskEnterDoesNothingWhenDescriptionEmpty(t *testing.T) {
 }
 
 func TestNewTaskEditorKeepsFixedHeightWhileDeleting(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -460,6 +477,7 @@ func TestNewTaskEditorKeepsFixedHeightWhileDeleting(t *testing.T) {
 }
 
 func TestNewTaskEditorScrollsInternallyForLongContent(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
@@ -483,6 +501,7 @@ func TestNewTaskEditorScrollsInternallyForLongContent(t *testing.T) {
 }
 
 func TestNewTaskEditorKeepsFixedHeightForSoftWrappedSingleLine(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 44, Height: 24})
@@ -497,6 +516,7 @@ func TestNewTaskEditorKeepsFixedHeightForSoftWrappedSingleLine(t *testing.T) {
 }
 
 func TestNewTaskEditorWidthMatchesFieldInnerWidth(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -514,6 +534,7 @@ func TestNewTaskEditorWidthMatchesFieldInnerWidth(t *testing.T) {
 }
 
 func TestNewTaskFocusedEditorUsesRealCursor(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -531,6 +552,7 @@ func TestNewTaskFocusedEditorUsesRealCursor(t *testing.T) {
 }
 
 func TestNewTaskLongSingleLineWrapsWithoutTinyContinuationRows(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -558,6 +580,7 @@ func TestNewTaskLongSingleLineWrapsWithoutTinyContinuationRows(t *testing.T) {
 }
 
 func TestNewTaskEditorSoftWrappedSingleLineScrollsAndResets(t *testing.T) {
+	testhome.Set(t, t.TempDir())
 	service := &fakeService{events: make(chan taskruntime.RunEvent, 8)}
 	model := NewModel(service, "/tmp/project", "", nil, "v0.1.0")
 	next, _ := model.Update(tea.WindowSizeMsg{Width: 44, Height: 24})
