@@ -20,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-latest, ubuntu-latest, windows-latest]
+        # Keep IPC coverage on macOS while hosted ARM runners are capacity constrained.
+        runner: [macos-15-intel, ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
         with:

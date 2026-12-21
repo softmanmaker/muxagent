@@ -2,6 +2,7 @@ package appserver
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"path/filepath"
 	"testing"
@@ -29,12 +30,18 @@ func TestNewCmdKeepsHiddenStateDirFlag(t *testing.T) {
 
 func TestNewCmdRunsV2WithStateDirAndEOF(t *testing.T) {
 	testhome.Set(t, t.TempDir())
-	cmd := NewCmd()
+	// The real daemon launcher re-execs os.Executable(), which here would
+	// launch another copy of this test suite instead of the CLI.
+	ensureCalls := 0
+	cmd := newCmd(func(context.Context, io.Writer) { ensureCalls++ })
 	cmd.SetArgs([]string{"--state-dir", filepath.Join(t.TempDir(), "appserver")})
 	cmd.SetIn(bytes.NewReader(nil))
 	cmd.SetOut(io.Discard)
 
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("execute: %v", err)
+	}
+	if ensureCalls != 1 {
+		t.Fatalf("daemon ensure called %d times, want once", ensureCalls)
 	}
 }

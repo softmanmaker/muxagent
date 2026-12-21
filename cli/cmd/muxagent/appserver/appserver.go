@@ -2,6 +2,7 @@ package appserver
 
 import (
 	"context"
+	"io"
 
 	internalappserver "github.com/LaLanMo/muxagent/cli/internal/appserver"
 	cliversion "github.com/LaLanMo/muxagent/cli/internal/version"
@@ -10,13 +11,17 @@ import (
 )
 
 func NewCmd() *cobra.Command {
+	return newCmd(bestEffortEnsureAgentChatDaemon)
+}
+
+func newCmd(ensureDaemon func(context.Context, io.Writer)) *cobra.Command {
 	var stateDir string
 
 	cmd := &cobra.Command{
 		Use:   "app-server",
 		Short: "Run the local task app-server",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			bestEffortEnsureAgentChatDaemon(cmd.Context(), cmd.ErrOrStderr())
+			ensureDaemon(cmd.Context(), cmd.ErrOrStderr())
 			server, err := newServer(stateDir)
 			if err != nil {
 				return err
