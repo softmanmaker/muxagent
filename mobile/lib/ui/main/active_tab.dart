@@ -10,6 +10,7 @@ import '../../domain/paired_machine.dart';
 import '../../domain/session.dart';
 import '../../i18n/tx.dart';
 import '../common/relay_status_pill.dart';
+import 'machine_delete_row.dart';
 import '../common/status_indicator.dart';
 import '../common/pill_tab_bar.dart';
 import 'active_tab_viewmodel.dart';
@@ -140,9 +141,13 @@ class ActiveTab extends GetView<ActiveTabViewModel> {
       child: Column(
         children: [
           for (int i = 0; i < machines.length; i++) ...[
-            _buildMachineRow(
-              machines[i],
-              connected: activeSessionIds.contains(machines[i].machineId),
+            MachineDeleteRow(
+              key: ValueKey(machines[i].machineId),
+              machine: machines[i],
+              child: _buildMachineRow(
+                machines[i],
+                connected: activeSessionIds.contains(machines[i].machineId),
+              ),
             ),
             if (i < machines.length - 1)
               const Divider(height: 0, thickness: 1, color: AppTheme.border),

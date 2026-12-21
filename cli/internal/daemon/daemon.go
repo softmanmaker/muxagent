@@ -256,6 +256,10 @@ func (d *Daemon) runRelayLoop(ctx context.Context, adapter *relayAdapter) {
 		}
 		d.syncRelayKeyring(ctx, adapter)
 		if err := adapter.client.Connect(ctx); err != nil {
+			if errors.Is(err, relayws.ErrMachineRevoked) {
+				log.Print("Machine pairing revoked. Stop the daemon and run muxagent auth login --force to pair again.")
+				return
+			}
 			if ctx.Err() != nil {
 				return
 			}
@@ -269,6 +273,10 @@ func (d *Daemon) runRelayLoop(ctx context.Context, adapter *relayAdapter) {
 		backoff = time.Second
 
 		if err := adapter.client.Run(ctx); err != nil && ctx.Err() == nil {
+			if errors.Is(err, relayws.ErrMachineRevoked) {
+				log.Print("Machine pairing revoked. Stop the daemon and run muxagent auth login --force to pair again.")
+				return
+			}
 			log.Printf("Relay connection lost: %v (reconnecting...)", err)
 		}
 	}

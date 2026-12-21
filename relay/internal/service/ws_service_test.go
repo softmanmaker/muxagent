@@ -58,6 +58,7 @@ func (m *tokenServiceMock) VerifyMachineAccessToken(ctx context.Context, token s
 }
 
 type machineRepoMock struct {
+	revokeFn func(context.Context, uuid.UUID, uuid.UUID) error
 	findFn   func(ctx context.Context, id uuid.UUID) (domain.Machine, error)
 	updateFn func(ctx context.Context, id uuid.UUID, lastSeen time.Time, hostname string) error
 }

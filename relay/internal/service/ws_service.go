@@ -462,7 +462,7 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 				return
 			}
 
-			if !s.registerMachine(pendingMachineID, pendingMachineMasterID, pendingHostname, lc) {
+			if !s.registerMachine(ctx, pendingMachineID, pendingMachineMasterID, pendingHostname, lc) {
 				_ = sendWSError(lc, "registration refused")
 				return
 			}
@@ -484,6 +484,19 @@ func (s *wsServiceImpl) HandleConnection(ctx context.Context, conn *websocket.Co
 			pendingNonce = nil
 			pendingMachineID = uuid.Nil
 			pendingMachineSignPub = nil
+		case "machine-revoke":
+			if role != WSRoleClient {
+				return
+			}
+			var req revokeRequest
+			if json.Unmarshal(raw, &req) != nil || len(req.MachineID) > 64 {
+				return
+			}
+			err := s.revokeMachine(ctx, clientClaims, req)
+			if lc.WriteJSON(map[string]any{"type": "machine-revoke-result", "machine_id": req.MachineID, "ok": err == nil}) != nil {
+				return
+			}
+
 		case WSTypeSessionInit:
 			if role != WSRoleClient {
 				if sendWSError(lc, "client role required") != nil {

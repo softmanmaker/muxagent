@@ -14,6 +14,7 @@ type MachineRepository interface {
 	Create(ctx context.Context, machine *domain.Machine) error
 	FindByID(ctx context.Context, id uuid.UUID) (domain.Machine, error)
 	UpdateLastSeenAndHostname(ctx context.Context, id uuid.UUID, lastSeen time.Time, hostname string) error
+	Revoke(ctx context.Context, id, master uuid.UUID) error
 }
 
 type machineRepository struct {
@@ -69,4 +70,8 @@ func toDAOMachine(machine domain.Machine) *dao.Machine {
 		LastSeenAt:                machine.LastSeenAt,
 		RevokedAt:                 machine.RevokedAt,
 	}
+}
+
+func (r *machineRepository) Revoke(ctx context.Context, id, master uuid.UUID) error {
+	return r.dao.Revoke(ctx, id, master)
 }

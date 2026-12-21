@@ -162,6 +162,15 @@ class SessionDatabase {
     await db.update(sessionsTable, fields, where: 'id = ?', whereArgs: [id]);
   }
 
+  static Future<void> deleteMachine(String machineId) async {
+    final db = await database;
+    await db.transaction((tx) async {
+      for (final table in [sessionChatCacheTable, sessionsTable]) {
+        await tx.delete(table, where: 'machine_id = ?', whereArgs: [machineId]);
+      }
+    });
+  }
+
   static Future<void> deleteSession(String id) async {
     final db = await database;
     await db.delete(sessionsTable, where: 'id = ?', whereArgs: [id]);

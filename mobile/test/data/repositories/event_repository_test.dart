@@ -97,6 +97,29 @@ void main() {
       await SessionDatabase.deleteSession(sessionId);
     });
 
+    test(
+      'revoking one machine preserves other sessions and rejects late data',
+      () async {
+        final now = DateTime.now();
+        final other = AgentSession(
+          id: 'other-machine-session',
+          machineId: 'other',
+          createdAt: now,
+          updatedAt: now,
+        );
+        addTearDown(() => SessionDatabase.deleteSession(other.id));
+        await repo.registerSession(other);
+        final stale = repo.sessionById(sessionId)!;
+        await repo.removeMachineData('machine-1');
+        await repo.registerSession(stale);
+        expect(repo.sessionById(sessionId), isNull);
+        expect(repo.sessionById(other.id), same(other));
+        final ids = (await SessionDatabase.loadAll()).map((e) => e.id);
+        expect(ids, isNot(contains(sessionId)));
+        expect(ids, contains(other.id));
+      },
+    );
+
     test('applies authoritative load model to memory and sqlite', () async {
       await repo.applySessionLoadSnapshot(
         machineId: 'machine-1',

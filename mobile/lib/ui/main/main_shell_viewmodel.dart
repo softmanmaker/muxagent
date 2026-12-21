@@ -487,6 +487,28 @@ class MainShellViewModel extends GetxController with WidgetsBindingObserver {
   Future<void> _connectMachineInBackground(PairedMachine machine) =>
       _recover(machine.machineId);
 
+  Stream<void> get sessionChanges => _eventRepo.sessionsChanged;
+  bool machineBusy(String id) => _eventRepo.machineBusy(id);
+
+  Future<void> deleteMachine(PairedMachine machine) async {
+    final id = machine.machineId;
+    if (machineBusy(id)) throw StateError(Tx.machineBusy.tr);
+    await _wsRepo.ensureConnected(relayHttpUrl: machine.relayHttpUrl);
+    if (_wsRepo.hasSession(id) && !await _wsRepo.machineIdle(id)) {
+      throw StateError(Tx.machineBusy.tr);
+    }
+    if (machineBusy(id)) throw StateError(Tx.machineBusy.tr);
+    await _wsRepo.revokeMachine(id);
+    _retries.remove(id)?.cancel();
+    _failures.remove(id);
+    _checking.remove(id);
+    _unseenTakeovers.remove(id);
+    _recovery.supersede(id, resetSession: false);
+    _eventRepo.notifications?.cancelRecovery(id);
+    await _eventRepo.removeMachineData(id);
+    await _machineRepo.removeMachine(id);
+  }
+
   Future<ReconnectRecoveryResult> connectMachine(PairedMachine machine) async {
     try {
       final id = machine.machineId;

@@ -8,6 +8,7 @@ import '../../data/repositories/prompt_delivery_preference.dart';
 import '../../domain/paired_machine.dart';
 import '../../i18n/tx.dart';
 import '../common/relay_status_pill.dart';
+import 'machine_delete_row.dart';
 import '../common/status_indicator.dart';
 import '../common/ui_effect_listener.dart';
 import '../common/pill_tab_bar.dart';
@@ -236,13 +237,17 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
 
     return machines
         .map(
-          (machine) => _buildMachineRow(
-            machine,
-            status: _machineConnectionState(
-              machineId: machine.machineId,
-              activeSessionIds: activeSessionIds,
-              connectingMachines: connectingMachines,
-              relayConnected: relayConnected,
+          (machine) => MachineDeleteRow(
+            key: ValueKey(machine.machineId),
+            machine: machine,
+            child: _buildMachineRow(
+              machine,
+              status: _machineConnectionState(
+                machineId: machine.machineId,
+                activeSessionIds: activeSessionIds,
+                connectingMachines: connectingMachines,
+                relayConnected: relayConnected,
+              ),
             ),
           ),
         )

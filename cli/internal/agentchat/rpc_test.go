@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/acpprotocol"
@@ -463,4 +465,24 @@ func TestDeleteSessionRequiresIdle(t *testing.T) {
 	if _, msg := s.HandleRPC(context.Background(), req); msg != "" || r.removed != "s" {
 		t.Fatal("idle deletion failed", msg)
 	}
+}
+
+func TestMachineRevokeEligibility(t *testing.T) {
+	s := New(Config{})
+	req := rpcRequest(t, "machine.canRevoke", nil)
+	check := func(want bool) {
+		t.Helper()
+		got, msg := s.HandleRPC(context.Background(), req)
+		require.Empty(t, msg)
+		require.Equal(t, map[string]bool{"idle": want}, got)
+	}
+	check(true)
+	s.SetSessionStatus("a", domain.SessionStatusRunning)
+	check(false)
+	s.SetSessionStatus("a", domain.SessionStatusWaitingApproval)
+	check(false)
+	s.SetSessionStatus("a", domain.SessionStatusIdle)
+	check(true)
+	s.prompts["a"] = &promptQueue{}
+	check(false)
 }

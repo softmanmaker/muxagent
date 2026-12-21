@@ -137,6 +137,8 @@ func (m *masterIdentityRepoMock) UpdateKeyringState(ctx context.Context, id uuid
 
 type noopMachineRepo struct{}
 
+func (noopMachineRepo) Revoke(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+
 func (n noopMachineRepo) Create(ctx context.Context, machine *domain.Machine) error { return nil }
 func (n noopMachineRepo) FindByID(ctx context.Context, id uuid.UUID) (domain.Machine, error) {
 	return domain.Machine{}, repository.ErrMachineNotFound

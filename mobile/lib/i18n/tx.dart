@@ -1,6 +1,11 @@
 import 'package:get/get.dart';
 
 class Tx {
+  static const machineBusy = 'machine.busy';
+  static const machineRevoke = 'machine.revoke';
+  static const machineRemoveFailed = 'machine.remove_failed';
+  static const downloadSaved = 'download.saved';
+  static const downloadFailed = 'download.failed';
   static const sessionTakenOver = 'status.taken_over';
   static const statusSyncing = 'status.syncing';
   static const notificationUnavailable = 'notification.unavailable';

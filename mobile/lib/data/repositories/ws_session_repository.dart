@@ -17,6 +17,7 @@ import '../services/ws/relay_ws_client.dart';
 import '../services/ws/ws_types.dart';
 import 'session_manager.dart';
 import 'history_pages.dart';
+import 'file_download.dart';
 
 enum ReplayResyncStatus { ok, gap, reset }
 
@@ -105,6 +106,15 @@ class WsSessionRepository {
   Future<void> startSession({required PairedMachine machine}) {
     return _relay.startSession(machine: machine);
   }
+
+  Future<bool> machineIdle(String id) => _relay.callRpcDecoded(
+    machineId: id,
+    method: 'machine.canRevoke',
+    params: const {},
+    decode: (data) => data['idle'] == true,
+  );
+
+  Future<void> revokeMachine(String id) => _relay.revokeMachine(id);
 
   Future<void> endSession(String machineId) {
     return _relay.endSession(machineId);
@@ -203,6 +213,38 @@ class WsSessionRepository {
       ).toJson(),
       decode: AppSessionAttachResponseDto.fromJson,
     );
+  }
+
+  Stream<DownloadChunk> downloadFile({
+    required String machineId,
+    required String sessionId,
+    required String path,
+  }) async* {
+    // The default Relay budget is 50 MiB/minute with a 5 MiB burst.
+    // Reserve room for both Base64 layers and concurrent chat traffic.
+    final elapsed = Stopwatch()..start();
+    await for (final chunk in readDownload(
+      (offset, version) => _relay.callRpcDecoded(
+        machineId: machineId,
+        method: 'fs.download',
+        params: {
+          'sessionId': sessionId,
+          'path': path,
+          'offset': offset,
+          if (version != null) 'version': version,
+        },
+        decode: (data) => data,
+      ),
+    )) {
+      yield chunk;
+      if (chunk.received < chunk.total && transportFor(machineId) == 'Relay') {
+        final wait =
+            chunk.data.length * 1000 ~/ (384 * 1024) -
+            elapsed.elapsedMilliseconds;
+        if (wait > 0) await Future<void>.delayed(Duration(milliseconds: wait));
+      }
+      elapsed.reset();
+    }
   }
 
   Future<List<FsEntry>> listFiles({

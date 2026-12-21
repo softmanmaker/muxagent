@@ -30,6 +30,7 @@ const (
 )
 
 var (
+	ErrMachineRevoked    = errors.New("machine revoked")
 	ErrRelayNotConnected = errors.New("relay not connected")
 	ErrNoActiveSession   = errors.New("no active session")
 	ErrStaleRelaySession = errors.New("stale relay session")
@@ -266,6 +267,10 @@ func (c *Client) Connect(ctx context.Context) error {
 				return fmt.Errorf("registration failed: unknown error")
 			}
 			_ = conn.Close()
+			if msg.Error == ErrMachineRevoked.Error() {
+				c.clearSession(c.currentActiveSession())
+				return ErrMachineRevoked
+			}
 			return fmt.Errorf("registration failed: %s", msg.Error)
 		}
 	}
@@ -306,6 +311,9 @@ func (c *Client) Run(ctx context.Context) error {
 			if err := c.handleSessionInit(connEpoch, msg); err != nil && !isExpectedRelayDrop(err) {
 				log.Printf("session-init error: %v", err)
 			}
+		case "machine-revoked":
+			c.clearSession(c.currentActiveSession())
+			return ErrMachineRevoked
 		case "key-revoked":
 			var revoked struct {
 				Fingerprint string `json:"fingerprint"`

@@ -605,6 +605,40 @@ class EventRepository {
   final _removedSessions = <(String, String)>{};
   int _deletionRevision = 0;
 
+  final _removedMachines = <String>{};
+
+  bool machineBusy(String id) => sessions.values.any(
+    (s) =>
+        s.machineId == id &&
+        (s.status == SessionStatus.running ||
+            s.status == SessionStatus.waitingApproval ||
+            approvalsForSession(s.id).isNotEmpty),
+  );
+
+  Future<void> removeMachineData(String id) async {
+    _removedMachines.add(id);
+    _catalogTimers.remove(id)?.cancel();
+    _deletionRevision++;
+    final ids = sessions.values
+        .where((s) => s.machineId == id)
+        .map((s) => s.id)
+        .toSet();
+    await SessionDatabase.deleteMachine(id);
+    _chatCacheRepo?.forgetMachine(id);
+    for (final key in ids) {
+      if (sessions[key]?.machineId != id) continue;
+      sessions.remove(key);
+      _liveUsage.remove(key);
+      _transcriptSeqBySession.remove(key);
+      _configRevisionBySession.remove(key);
+    }
+    pendingApprovals.removeWhere((_, a) => ids.contains(a.sessionId));
+    _replayCursorByMachine.remove(id);
+    _replayCursorDirty = true;
+    await flushCursors();
+    _sessionsChangedController.add(null);
+  }
+
   Future<void> deleteSession(AgentSession session) async {
     final current = sessions[session.id];
     if (current == null ||
@@ -638,6 +672,7 @@ class EventRepository {
 
   final _catalogTimers = <String, Timer>{};
   void _processEvent(AgentEvent event) {
+    if (_removedMachines.contains(event.machineId)) return;
     if (event.type == EventType.sessionCatalogChanged) {
       final machine = event.machineId;
       _catalogTimers.remove(machine)?.cancel();
@@ -1162,6 +1197,7 @@ class EventRepository {
       );
       final resolvedStatuses = <String, SessionStatus>{};
       for (final item in resolvedSessions) {
+        if (_removedMachines.contains(machineId)) break;
         if (_removedSessions.contains((machineId, item.sessionId))) continue;
         resolvedStatuses[item.sessionId] = item.status;
       }
@@ -1306,6 +1342,7 @@ class EventRepository {
   }) async {
     var changed = false;
     for (final item in resolvedSessions) {
+      if (_removedMachines.contains(machineId)) break;
       if (_removedSessions.contains((machineId, item.sessionId))) continue;
       final runtime = item.runtime.trim().isNotEmpty
           ? item.runtime.trim()
@@ -1471,6 +1508,9 @@ class EventRepository {
       final approvals = await _wsRepo.listPendingApprovals(
         machineId: machineId,
       );
+      if (_removedMachines.contains(machineId)) {
+        return const RepairStepResult.success();
+      }
       final fetchedIds = approvals.map((approval) => approval.id).toSet();
       final existingMachineApprovalIds = pendingApprovals.entries
           .where((entry) {
@@ -1564,6 +1604,7 @@ class EventRepository {
 
   /// Register a session created via RPC (before any events arrive).
   Future<void> registerSession(AgentSession session) async {
+    if (_removedMachines.contains(session.machineId)) return;
     if (session.mode == null || session.mode!.isEmpty) {
       session.mode = session.configSnapshot.currentMode?.id;
     }
@@ -1789,6 +1830,7 @@ class EventRepository {
     );
     ResolvedSessionSnapshot? resolved;
     for (final item in resolvedSessions) {
+      if (_removedMachines.contains(machineId)) break;
       if (_removedSessions.contains((machineId, item.sessionId))) continue;
       if (item.sessionId == sessionId) {
         resolved = item;

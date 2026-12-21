@@ -6,17 +6,21 @@ import '../../../config/theme.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/message.dart';
 import 'code_block.dart';
+import 'file_link.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class ChatMessageBubble extends StatelessWidget {
   final List<MessagePart> parts;
   final bool isUser;
   final bool isStreaming;
+  final void Function(BuildContext, String)? onDownload;
 
   const ChatMessageBubble({
     super.key,
     required this.parts,
     required this.isUser,
     this.isStreaming = false,
+    this.onDownload,
   });
 
   @override
@@ -30,7 +34,7 @@ class ChatMessageBubble extends StatelessWidget {
         .map((p) => p.text!)
         .join();
     if (text.isEmpty) return const SizedBox.shrink();
-    return _buildAgentText(text);
+    return _buildAgentText(context, text);
   }
 
   Widget _buildUserBubble() {
@@ -118,9 +122,47 @@ class ChatMessageBubble extends StatelessWidget {
     );
   }
 
-  Widget _buildAgentText(String text) {
+  Widget _buildAgentText(BuildContext context, String text) {
     final markdown = GptMarkdown(
       text,
+      inlineComponents: [
+        FileAwareLink(),
+        ...MarkdownComponent.inlineComponents,
+      ],
+      onLinkTap: (href, _) async {
+        final path = downloadPath(href);
+        if (path != null) {
+          onDownload?.call(context, path);
+          return;
+        }
+        final uri = Uri.tryParse(href);
+        if (uri != null && (uri.scheme == 'https' || uri.scheme == 'http')) {
+          await launchUrl(uri);
+        }
+      },
+      linkBuilder: (context, label, href, style) {
+        final isFile = downloadPath(href) != null;
+        final color = Theme.of(context).colorScheme.primary;
+        return Text.rich(
+          TextSpan(
+            children: [
+              if (isFile)
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Icon(Icons.download_outlined, size: 18, color: color),
+                ),
+              TextSpan(
+                children: [label],
+                style: style.copyWith(
+                  color: color,
+                  decoration: TextDecoration.underline,
+                  decorationColor: color,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
       style: AppTypography.sans(
         fontSize: 14,
         fontWeight: FontWeight.w400,

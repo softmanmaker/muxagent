@@ -26,6 +26,7 @@ type MachineDAO interface {
 	Create(ctx context.Context, machine *Machine) error
 	FindByID(ctx context.Context, id uuid.UUID) (*Machine, error)
 	UpdateLastSeenAndHostname(ctx context.Context, id uuid.UUID, lastSeen time.Time, hostname string) error
+	Revoke(ctx context.Context, id, master uuid.UUID) error
 }
 
 type gormMachineDAO struct {
@@ -56,4 +57,10 @@ func (d *gormMachineDAO) UpdateLastSeenAndHostname(ctx context.Context, id uuid.
 		Model(&Machine{}).
 		Where("id = ?", id).
 		Updates(map[string]any{"last_seen_at": lastSeen, "hostname": hostname}).Error
+}
+
+func (d *gormMachineDAO) Revoke(ctx context.Context, id, master uuid.UUID) error {
+	return d.db.WithContext(ctx).Model(&Machine{}).
+		Where("id = ? AND master_id = ? AND revoked_at IS NULL", id, master).
+		Update("revoked_at", time.Now()).Error
 }

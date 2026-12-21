@@ -16,6 +16,7 @@ import 'chat_viewmodel.dart';
 import 'notification_focus.dart';
 import 'widgets/chat_input_bar.dart';
 import 'widgets/chat_message_bubble.dart';
+import 'widgets/download_dialog.dart';
 import 'widgets/codex_interaction_card.dart';
 import 'widgets/file_picker_panel.dart';
 import 'widgets/permission_card.dart';
@@ -960,6 +961,8 @@ class ChatScreen extends GetView<ChatViewModel> {
               padding: const EdgeInsets.only(bottom: 16),
               child: ChatMessageBubble(
                 parts: [part],
+                onDownload: (context, path) =>
+                    saveDownload(context, path, controller.downloadFile),
                 isUser: false,
                 isStreaming: isStreaming,
               ),

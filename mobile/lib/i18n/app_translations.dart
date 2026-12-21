@@ -17,6 +17,14 @@ class AppTranslations extends Translations {
 }
 
 const _enUS = <String, String>{
+  Tx.machineBusy: 'Machine busy',
+  Tx.machineRevoke:
+      'Remove pairing and local history? Computer files and sessions are kept. Scan again to reconnect.',
+  Tx.machineRemoveFailed:
+      'Could not remove machine. Check active sessions, the connection and software versions.',
+  Tx.downloadSaved: 'File saved',
+  Tx.downloadFailed:
+      'Download failed. Check the connection, project file and save location.',
   Tx.notificationUnavailable: 'Could not locate this message.',
   Tx.statusSyncing: 'Syncing',
   Tx.sessionTakenOver: 'Another device took over. Auto-reconnect stopped.',
@@ -333,6 +341,11 @@ const _enUS = <String, String>{
 };
 
 const _zhCN = <String, String>{
+  Tx.machineBusy: '机器有活跃会话',
+  Tx.machineRevoke: '撤销配对并清除本机缓存？电脑上的文件和会话会保留，重新连接需要再次扫码。',
+  Tx.machineRemoveFailed: '无法删除机器，请检查活跃会话、网络及电脑和 Relay 版本。',
+  Tx.downloadSaved: '文件已保存',
+  Tx.downloadFailed: '下载失败，请检查电脑连接、项目内的文件和保存位置。',
   Tx.notificationUnavailable: '暂时无法定位这条消息。',
   Tx.statusSyncing: '同步中',
   Tx.sessionTakenOver: '其他设备已接管，已停止自动重连。',
@@ -627,6 +640,11 @@ const _zhCN = <String, String>{
 };
 
 const _jaJP = <String, String>{
+  Tx.machineBusy: '使用中',
+  Tx.machineRevoke: 'ペアリングと端末の履歴を削除しますか？PC のセッションは残ります。再接続には再スキャンが必要です。',
+  Tx.machineRemoveFailed: '削除できません。セッション、接続とバージョンを確認してください。',
+  Tx.downloadSaved: '保存しました',
+  Tx.downloadFailed: 'ダウンロードできません。接続、プロジェクト内のファイル、保存先を確認してください。',
   Tx.notificationUnavailable: 'このメッセージが見つかりません。',
   Tx.statusSyncing: '同期中',
   Tx.sessionTakenOver: '別の端末が接続したため、自動再接続を停止しました。',
@@ -927,6 +945,11 @@ const _jaJP = <String, String>{
 };
 
 const _koKR = <String, String>{
+  Tx.machineBusy: '사용 중',
+  Tx.machineRevoke: '페어링과 로컬 기록을 지울까요? PC 세션은 보존됩니다. 다시 연결하려면 스캔하세요.',
+  Tx.machineRemoveFailed: '삭제 실패. 세션, 연결 및 버전을 확인하세요.',
+  Tx.downloadSaved: '파일 저장 완료',
+  Tx.downloadFailed: '다운로드 실패. 연결과 프로젝트 파일, 저장 위치를 확인하세요.',
   Tx.notificationUnavailable: '이 메시지를 찾을 수 없습니다.',
   Tx.statusSyncing: '동기화 중',
   Tx.sessionTakenOver: '다른 기기가 연결되어 자동 재연결을 중지했습니다.',
@@ -1225,6 +1248,14 @@ const _koKR = <String, String>{
 };
 
 const _esES = <String, String>{
+  Tx.machineBusy: 'Equipo ocupado',
+  Tx.machineRevoke:
+      '¿Eliminar el vínculo y el historial local? Las sesiones del equipo se conservan. Escanea para reconectar.',
+  Tx.machineRemoveFailed:
+      'Comprueba las sesiones, la conexión y las versiones.',
+  Tx.downloadSaved: 'Archivo guardado',
+  Tx.downloadFailed:
+      'Error de descarga. Comprueba la conexión, el archivo del proyecto y el destino.',
   Tx.notificationUnavailable: 'No se pudo encontrar este mensaje.',
   Tx.statusSyncing: 'Sincronizando',
   Tx.sessionTakenOver:
@@ -1551,6 +1582,14 @@ const _esES = <String, String>{
 };
 
 const _frFR = <String, String>{
+  Tx.machineBusy: 'Machine occupée',
+  Tx.machineRevoke:
+      'Supprimer le jumelage et l’historique local ? Les sessions sur ordinateur sont conservées. Scannez pour reconnecter.',
+  Tx.machineRemoveFailed:
+      'Vérifiez les sessions, la connexion et les versions.',
+  Tx.downloadSaved: 'Fichier enregistré',
+  Tx.downloadFailed:
+      'Échec du téléchargement. Vérifiez la connexion, le fichier du projet et la destination.',
   Tx.notificationUnavailable: 'Impossible de retrouver ce message.',
   Tx.statusSyncing: 'Synchronisation',
   Tx.sessionTakenOver:
@@ -1885,6 +1924,13 @@ const _frFR = <String, String>{
 };
 
 const _deDE = <String, String>{
+  Tx.machineBusy: 'Computer belegt',
+  Tx.machineRevoke:
+      'Kopplung und lokalen Verlauf löschen? Sitzungen auf dem PC bleiben erhalten. Zum Verbinden erneut scannen.',
+  Tx.machineRemoveFailed: 'Sitzungen, Verbindung und Versionen prüfen.',
+  Tx.downloadSaved: 'Datei gespeichert',
+  Tx.downloadFailed:
+      'Download fehlgeschlagen. Verbindung, Projektdatei und Speicherort prüfen.',
   Tx.notificationUnavailable: 'Diese Nachricht wurde nicht gefunden.',
   Tx.statusSyncing: 'Synchronisierung',
   Tx.sessionTakenOver:
@@ -2216,6 +2262,13 @@ const _deDE = <String, String>{
 };
 
 const _ptBR = <String, String>{
+  Tx.machineBusy: 'Máquina ocupada',
+  Tx.machineRevoke:
+      'Remover o pareamento e o histórico local? As sessões no computador serão mantidas. Escaneie para reconectar.',
+  Tx.machineRemoveFailed: 'Verifique sessões, conexão e versões.',
+  Tx.downloadSaved: 'Arquivo salvo',
+  Tx.downloadFailed:
+      'Falha no download. Verifique a conexão, o arquivo do projeto e o destino.',
   Tx.notificationUnavailable: 'Não foi possível localizar esta mensagem.',
   Tx.statusSyncing: 'Sincronizando',
   Tx.sessionTakenOver:

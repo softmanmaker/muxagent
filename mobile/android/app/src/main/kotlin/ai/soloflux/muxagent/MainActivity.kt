@@ -16,6 +16,16 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
+    private var download: DownloadDestination? = null
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == DownloadDestination.REQUEST) {
+            download?.selected(resultCode, data)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     private var verification: MethodChannel? = null
@@ -59,6 +69,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        download = DownloadDestination(this, flutterEngine.dartExecutor.binaryMessenger)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         verification = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, verificationChannel).apply {
             setMethodCallHandler { call, result ->
@@ -110,6 +121,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         callback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         callback = null
+        download?.dispose()
+        download = null
         verification?.setMethodCallHandler(null)
         verification = null
         super.cleanUpFlutterEngine(flutterEngine)

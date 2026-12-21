@@ -60,8 +60,13 @@ func (s *wsServiceImpl) endMachineSession(id uuid.UUID, reason string) {
 	}
 }
 
-func (s *wsServiceImpl) registerMachine(id, master uuid.UUID, hostname string, lc *lockedConn) bool {
+func (s *wsServiceImpl) registerMachine(ctx context.Context, id, master uuid.UUID, hostname string, lc *lockedConn) bool {
 	defer s.lockMachine(id)()
+	// A revocation may have committed after the challenge was sent.
+	machine, err := s.machines.FindByID(ctx, id)
+	if err != nil || machine.MasterID != master || machine.RevokedAt != nil {
+		return false
+	}
 	previous, ok := s.hub.RegisterMachine(id, master, hostname, lc, s.cfg.MaxConnsPerMaster)
 	if !ok {
 		return false

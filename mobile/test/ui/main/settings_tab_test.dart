@@ -14,6 +14,9 @@ import 'package:muxagent/data/services/local/crypto_service.dart';
 import 'package:muxagent/data/services/ws/relay_ws_client.dart';
 import 'package:muxagent/data/services/ws/token_service.dart';
 import 'package:muxagent/domain/paired_machine.dart';
+import 'package:muxagent/domain/session.dart';
+import 'package:muxagent/domain/enums.dart';
+import 'package:muxagent/ui/common/swipe_delete_row.dart';
 import 'package:muxagent/ui/main/main_shell_viewmodel.dart';
 import 'package:muxagent/ui/main/settings_tab.dart';
 import 'package:muxagent/ui/main/settings_tab_viewmodel.dart';
@@ -140,6 +143,45 @@ void main() {
       wsRepo.dispose();
     });
 
+    for (final busy in [true, false]) {
+      testWidgets(
+        'swipe checks activity only on the selected machine (busy=$busy)',
+        (tester) async {
+          final now = DateTime.now();
+          eventRepo.sessions['test'] = AgentSession(
+            id: 'test',
+            machineId: busy ? 'machine-1' : 'other',
+            status: SessionStatus.running,
+            createdAt: now,
+            updatedAt: now,
+          );
+          await tester.pumpWidget(
+            localizedTestApp(child: const Scaffold(body: SettingsTab())),
+          );
+          await tester.pump();
+          expect(
+            find.byType(SwipeDeleteRow),
+            busy ? findsNothing : findsOneWidget,
+          );
+          if (!busy) {
+            await tester.drag(
+              find.text('host-machine-1'),
+              const Offset(-150, 0),
+            );
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tap(find.text('Delete'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(find.byType(AlertDialog), findsOneWidget);
+            await tester.tap(find.text('Cancel'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 400));
+            expect(machineRepo.machines, hasLength(1));
+          }
+        },
+      );
+    }
     testWidgets('rebuilds machine status pills when active sessions change', (
       tester,
     ) async {

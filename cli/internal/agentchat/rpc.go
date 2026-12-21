@@ -170,6 +170,23 @@ func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (an
 		return s.ReplayHead(ctx)
 	case "approvals.pending":
 		return s.PendingApprovals(ctx)
+	case "machine.canRevoke":
+		s.promptMu.Lock()
+		busy := len(s.prompts) != 0
+		s.promptMu.Unlock()
+		if busy {
+			return map[string]bool{"idle": false}, ""
+		}
+		s.statusMu.RLock()
+		defer s.statusMu.RUnlock()
+		for _, status := range s.sessionStatus {
+			if status == domain.SessionStatusRunning || status == domain.SessionStatusWaitingApproval {
+				return map[string]bool{"idle": false}, ""
+			}
+		}
+		return map[string]bool{"idle": true}, ""
+	case "fs.download":
+		return s.downloadChunk(payload.Params)
 	case "fs.list":
 		params, err := appwire.DecodeFsListParams(payload.Params)
 		if err != nil {
@@ -535,6 +552,12 @@ func (s *Service) ListSessions(ctx context.Context, params appwire.ListSessionsP
 func (s *Service) wireResolvedSessions(sessions []domain.SessionSummary) []appwire.ResolvedSession {
 	resolved := make([]appwire.ResolvedSession, 0, len(sessions))
 	for _, session := range sessions {
+		// Cached chats can be opened without a fresh session.load after restart.
+		if filepath.IsAbs(session.CWD) {
+			if _, ok := s.SessionCWD(session.SessionID); !ok {
+				s.SetSessionCWD(session.SessionID, session.CWD)
+			}
+		}
 		resolved = append(resolved, appwire.ResolvedSession{
 			SessionID:     session.SessionID,
 			CWD:           session.CWD,

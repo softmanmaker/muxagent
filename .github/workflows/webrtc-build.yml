@@ -30,9 +30,13 @@ jobs:
         with:
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
+      - name: Verify Windows Credential Manager with an isolated test credential
+        if: runner.os == 'Windows'
+        working-directory: cli
+        run: go test -mod=readonly -count=1 -timeout 30s ./internal/localkey -run '^TestWindowsCredentialManager$'
       - name: Verify local IPC, event routing and queued sends
         working-directory: cli
-        run: go test -mod=readonly -timeout 90s ./internal/codexbridge ./internal/runtime/acp ./internal/agentchat -run 'Test(LocalEndpoint|PeerReplaysActiveTurn|BridgeRouting|ServerInvocation|SharedDesktop|PromptQueue)'
+        run: go test -mod=readonly -timeout 90s ./internal/codexbridge ./internal/runtime/acp ./internal/agentchat -run 'Test(SessionDownload|MachineRevokeEligibility|LocalEndpoint|PeerReplaysActiveTurn|BridgeRouting|ServerInvocation|SharedDesktop|PromptQueue)'
 
   go:
     name: ${{ matrix.os }}-${{ matrix.arch }}

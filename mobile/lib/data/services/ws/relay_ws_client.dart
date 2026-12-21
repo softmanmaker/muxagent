@@ -364,6 +364,47 @@ class RelayWsClient {
     debugPrint('[WS] registered successfully');
   }
 
+  final _revoking = <String, Completer<bool>>{};
+
+  Future<void> revokeMachine(String id) async {
+    final key = _masterKey;
+    if (key == null || !_ws.isConnected || _revoking.containsKey(id)) {
+      throw StateError('Relay unavailable');
+    }
+    final result = Completer<bool>();
+    _revoking[id] = result;
+    try {
+      final expires = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 120;
+      final signature = await _crypto.signMessage(
+        'muxagent-machine-revoke-v1|$id|$expires',
+        key,
+      );
+      _ws.sendJson({
+        'type': 'machine-revoke',
+        'machine_id': id,
+        'expires': expires,
+        'signature': signature,
+      });
+      if (!await result.future.timeout(const Duration(seconds: 15))) {
+        throw StateError('Relay rejected revocation');
+      }
+      _stopRevokedMachine(id);
+    } finally {
+      _revoking.remove(id);
+    }
+  }
+
+  void _stopRevokedMachine(String id) {
+    _yielded.add(id);
+    _forget(id, StateError('Machine revoked'));
+    _machines.remove(id);
+    _detached.remove(id);
+    _takenOver.remove(id);
+    _previousKeys.remove(id);
+    _persistOwnership();
+    _pruneSessionTransports();
+  }
+
   Future<void> startSession({required PairedMachine machine}) async {
     if (!_ws.isConnected) {
       throw Exception('not connected');
@@ -608,6 +649,18 @@ class RelayWsClient {
     } catch (_) {
       return;
     }
+    if (directMachineId == null && msg['type'] == 'machine-revoke-result') {
+      final pending = _revoking[msg['machine_id']];
+      if (pending != null && !pending.isCompleted) {
+        pending.complete(msg['ok'] == true);
+      }
+      return;
+    }
+    if (directMachineId == null && msg['type'] == 'machine-revoked') {
+      final id = msg['machine_id'];
+      if (id is String && _machines.containsKey(id)) _stopRevokedMachine(id);
+      return;
+    }
     final type = WsMessageType.fromValue(msg['type'] as String?);
     if (type == null) {
       return;
@@ -641,6 +694,10 @@ class RelayWsClient {
           return;
         case WsMessageType.sessionEnd:
           final id = WsSessionEnd.fromJson(msg).machineId;
+          if (msg['reason'] == 'revoked') {
+            _stopRevokedMachine(id);
+            return;
+          }
           if (msg['reason'] == 'superseded') {
             if (msg['client_ephemeral_pub'] != null &&
                 msg['client_ephemeral_pub'] !=
@@ -684,6 +741,10 @@ class RelayWsClient {
             if (_sessions.getClientEphemeralPub(machine) !=
                 msg['client_ephemeral_pub'])
               return;
+            if (error.error == 'machine revoked') {
+              _stopRevokedMachine(machine);
+              return;
+            }
             if (msg['busy'] == true) {
               _superseded(machine);
               return;

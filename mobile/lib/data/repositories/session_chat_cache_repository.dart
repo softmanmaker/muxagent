@@ -152,6 +152,14 @@ class SessionChatCacheRepository {
     _changes.add(entry.sessionId);
   }
 
+  void forgetMachine(String machineId) {
+    for (final entry in _cacheBySessionId.values.toList()) {
+      if (entry.machineId != machineId) continue;
+      _cacheBySessionId.remove(entry.sessionId);
+      _changes.add(entry.sessionId);
+    }
+  }
+
   Future<void> deleteSession(String sessionId) async {
     final db = await SessionDatabase.database;
     await db.delete(

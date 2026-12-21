@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 
 import '../../data/repositories/event_repository.dart';
+import '../../data/repositories/file_download.dart';
 import '../../data/repositories/prompt_delivery_preference.dart';
 import '../../data/repositories/reconnect_recovery_coordinator.dart';
 import '../../data/repositories/session_chat_cache_dto.dart';
@@ -273,6 +274,12 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   static bool shouldPromoteCacheOnClose({required ChatUiMode uiMode}) {
     return uiMode == ChatUiMode.normal;
   }
+
+  Stream<DownloadChunk> downloadFile(String path) => _wsRepo.downloadFile(
+    machineId: machineId,
+    sessionId: sessionId,
+    path: path,
+  );
 
   late final String machineId;
   late final String sessionId;
