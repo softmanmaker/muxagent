@@ -103,6 +103,80 @@ func TestNativeCodexStdio(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestCodexInterruptedTurnKeepsSubscriptionForReplacement(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	const id = "local"
+	c := NewCodex(Config{RuntimeID: "codex"}, nil)
+	c.sessions[id] = codexSettings{needsResume: true}
+	c.transport = NewTransport("", nil, "", nil)
+	in, w := io.Pipe()
+	stdout, out := io.Pipe()
+	defer in.Close()
+	defer out.Close()
+	c.transport.stdin, c.transport.stdout = w, stdout
+	go c.transport.readLoop()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	methods := make(chan string, 10)
+	started := make(chan struct{})
+	go func() {
+		scanner := bufio.NewScanner(in)
+		first := true
+		for scanner.Scan() {
+			var req Request
+			if json.Unmarshal(scanner.Bytes(), &req) != nil {
+				return
+			}
+			methods <- req.Method
+			result := object{}
+			switch req.Method {
+			case "thread/resume":
+				result["thread"] = object{"id": id}
+			case "turn/start":
+				tid := "second"
+				if first {
+					tid = "first"
+				}
+				result["turn"] = object{"id": tid}
+			}
+			out.Write(append(encode(object{"id": req.ID, "result": result}), '\n'))
+			switch req.Method {
+			case "turn/start":
+				if first {
+					first = false
+					close(started)
+					continue
+				}
+				c.notification(&Notification{Method: "turn/completed", Params: encode(object{"threadId": id, "turn": nativeTurn{ID: "second", Status: "completed"}})})
+			case "turn/interrupt":
+				c.notification(&Notification{Method: "turn/completed", Params: encode(object{"threadId": id, "turn": nativeTurn{ID: "first", Status: "interrupted"}})})
+			}
+		}
+	}()
+	cancelled := make(chan error, 1)
+	go func() {
+		select {
+		case <-started:
+			cancelled <- c.Cancel(ctx, id)
+		case <-ctx.Done():
+			cancelled <- ctx.Err()
+		}
+	}()
+	firstCtx := domain.WithPendingPrompt(ctx, func() bool { return true })
+	reason, _, err := c.Prompt(firstCtx, id, []domain.ContentBlock{{Type: "text", Text: "first"}})
+	require.NoError(t, err)
+	require.NoError(t, <-cancelled)
+	require.Equal(t, "cancelled", reason)
+	reason, _, err = c.Prompt(ctx, id, []domain.ContentBlock{{Type: "text", Text: "replacement"}})
+	require.NoError(t, err)
+	require.Equal(t, "end_turn", reason)
+	require.Len(t, methods, 5)
+	for _, want := range []string{"thread/resume", "turn/start", "turn/interrupt", "turn/start", "thread/unsubscribe"} {
+		require.Equal(t, want, <-methods)
+	}
+	require.True(t, c.sessions[id].needsResume)
+}
+
 func TestCodexResumeAndTurn(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	const id = "local"

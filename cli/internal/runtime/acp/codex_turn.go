@@ -132,7 +132,7 @@ func (c *Codex) resumeThread(ctx context.Context, params object) (json.RawMessag
 		}
 		raw, err := c.transport.Call(ctx, "thread/resume", params)
 		var rpcErr *RPCError
-		if attempt >= 8 || !errors.As(err, &rpcErr) ||
+		if attempt >= 32 || !errors.As(err, &rpcErr) ||
 			!strings.Contains(strings.ToLower(rpcErr.Message), "thread is closing") {
 			return raw, err
 		}
@@ -184,17 +184,22 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 			return "", nil, errors.New("unexpected resumed Codex thread")
 		}
 	}
-	// Leave the app-server running, but release this thread when idle.
+	// A queued successor can use the same subscription once turn/completed
+	// arrives. Unsubscribing here would race Codex's asynchronous shutdown.
+	completed := false
 	defer func() {
 		if c.shared {
 			return
 		}
-		release, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_, _ = c.transport.Call(release, "thread/unsubscribe", object{"threadId": id})
+		keep := completed && domain.HasPendingPrompt(ctx)
+		if !keep {
+			release, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_, _ = c.transport.Call(release, "thread/unsubscribe", object{"threadId": id})
+		}
 		c.mu.Lock()
 		current := c.sessions[id]
-		current.needsResume = true
+		current.needsResume = !keep
 		c.sessions[id] = current
 		c.mu.Unlock()
 	}()
@@ -226,6 +231,7 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 			if t.ID != result.Turn.ID {
 				continue
 			}
+			completed = true
 			c.mu.Lock()
 			usage := a.usage
 			c.mu.Unlock()

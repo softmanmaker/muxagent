@@ -66,9 +66,41 @@ func (s *Service) schedulePrompt(ctx context.Context, id string, content []domai
 	return ack, ""
 }
 
+// turn/completed may arrive before turn/interrupt replies. A rejected
+// interrupt removes its provisional input. Return with promptMu held only
+// when the queue is settled.
+func (s *Service) lockSettledQueue(ctx context.Context, q *promptQueue) bool {
+	for ctx.Err() == nil {
+		s.promptMu.Lock()
+		stopping := q.interrupt
+		if stopping == nil {
+			return true
+		}
+		select {
+		case <-stopping:
+			return true
+		default:
+		}
+		s.promptMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-stopping:
+		}
+	}
+	return false
+}
+
 // Keep the head in the queue until the desktop is idle. An interrupt
 // submitted while waiting must take precedence over older queued input.
 func (s *Service) drainPrompts(ctx context.Context, id string, q *promptQueue, interrupt bool) {
+	promptCtx := domain.WithPendingPrompt(ctx, func() bool {
+		if !s.lockSettledQueue(ctx, q) {
+			return false
+		}
+		defer s.promptMu.Unlock()
+		return s.prompts[id] == q && len(q.pending) > 0
+	})
 	defer func() {
 		s.promptMu.Lock()
 		if s.prompts[id] == q {
@@ -84,15 +116,8 @@ func (s *Service) drainPrompts(ctx context.Context, id string, q *promptQueue, i
 			err = w.WaitDesktop(ctx, id, interrupt)
 		}
 		interrupt = false
-		s.promptMu.Lock()
-		if stopping := q.interrupt; stopping != nil {
-			s.promptMu.Unlock()
-			select {
-			case <-ctx.Done():
-				return
-			case <-stopping:
-			}
-			s.promptMu.Lock()
+		if !s.lockSettledQueue(ctx, q) {
+			return
 		}
 		q.interrupt = nil
 		if len(q.pending) == 0 {
@@ -104,7 +129,7 @@ func (s *Service) drainPrompts(ctx context.Context, id string, q *promptQueue, i
 		q.pending[0] = nil
 		q.pending = q.pending[1:]
 		s.promptMu.Unlock()
-		s.runPrompt(ctx, id, content, err)
+		s.runPrompt(promptCtx, id, content, err)
 		s.promptMu.Lock()
 		empty := len(q.pending) == 0
 		if empty {
