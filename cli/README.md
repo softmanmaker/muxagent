@@ -33,6 +33,77 @@ Download the latest `muxagent-windows-*.zip` bundle from
 [GitHub Releases](https://github.com/LaLanMo/muxagent/releases), unzip it,
 and run `muxagent.exe`.
 
+#### Upgrade a Windows installation
+
+Place the trusted, extracted Windows binary next to the installed
+`muxagent.exe` as `upgrade.exe`. From the repository root run
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\cli\scripts\upgrade.ps1
+```
+
+For a downloaded EXE, append `-ExpectedSha256 <64-hex-digits>` using the
+extracted executable's digest from a trusted source. A ZIP digest will not
+match. The launcher rejects mismatches and requires a trusted digest for
+files marked as downloaded unless they match the installed binary exactly.
+Trusted local builds without a download mark can still use the command above.
+The worker verifies the file again after the delay, then removes the download
+mark from that EXE before running it. It checks the installed bytes again
+before starting the daemon.
+
+The script looks beside itself first, then on PATH. Use `-InstallDir "C:\path to\Muxagent"`
+to select another installation. The launcher returns immediately. An independent
+Windows WMI worker waits 15 seconds (override with `-DelaySeconds 30`), closes
+the managed Codex Desktop window and waits for its bridge to exit. Finish other
+turns first. If the window cannot close normally, the update stops before
+replacing the binary. For installations that minimize to the tray, pass
+`-WaitForDesktopExit` and choose **Quit** from the desktop tray menu after
+the delay. The worker waits up to ten minutes for that process to exit.
+The worker stops the daemon, swaps the executable and
+uses `daemon ensure` for noninteractive startup. If Desktop was running through
+MuxAgent it reuses the original launcher arguments and waits for
+`Codex Desktop: shared`. Startup failures trigger a rollback attempt.
+Check `upgrade.log` in the installation directory for the outcome.
+
+##### Install a local Windows build
+
+Run this PowerShell example from the repository root. Adjust `$dir` to the
+directory of the running daemon. If you already have a trusted local build,
+set `$exe` to its full path and skip the build block.
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\Muxagent'
+$exe = Join-Path $env:TEMP "muxagent-$([guid]::NewGuid()).exe"
+Push-Location .\cli
+try {
+    go build -mod=readonly -trimpath -o $exe ./cmd/muxagent
+    if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+} finally { Pop-Location }
+
+$sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
+[IO.File]::Copy($exe, (Join-Path $dir 'upgrade.exe'), $false)
+if (!$?) { throw 'Staging failed. Check for an existing upgrade.exe.' }
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\cli\scripts\upgrade.ps1 `
+    -InstallDir $dir -ExpectedSha256 $sha -WaitForDesktopExit
+if ($LASTEXITCODE -ne 0) { throw 'Upgrade launcher failed' }
+```
+
+With Desktop closed, no manual step is needed. A worker PID confirms launch
+only. The phone may disconnect briefly. After reconnecting, check the latest
+timestamped entries for `Upgrade successful`, compare the installed SHA256
+with `$sha`, and confirm the daemon is running. Only expect a shared bridge
+if Desktop was attached before the upgrade.
+
+```powershell
+Get-Content -LiteralPath (Join-Path $dir 'upgrade.log') -Tail 10
+Get-FileHash -LiteralPath (Join-Path $dir 'muxagent.exe') -Algorithm SHA256
+& (Join-Path $dir 'muxagent.exe') daemon status
+```
+
+If an attempt fails, inspect the latest error and rollback entries before
+retrying. A leftover `upgrade.exe` may belong to a previous attempt. Verify
+its hash before reusing it. Keep any backup until the daemon is healthy.
+
 Official installs include everything needed to run MuxAgent with Claude Code.
 
 ## Quick Start
