@@ -7,18 +7,6 @@ import '../../domain/run_diff_summary.dart';
 import '../../domain/tool_activity.dart';
 import '../../utils/diff_utils.dart';
 
-class _PendingPart {
-  final String messageId;
-  int partIndex;
-  String partType;
-
-  _PendingPart({
-    required this.messageId,
-    required this.partIndex,
-    required this.partType,
-  });
-}
-
 // The daemon acknowledges enqueueing before the preceding response ends.
 // Keep waiting input out of the transcript and its persisted snapshot.
 class LocalPromptQueue {
@@ -71,7 +59,7 @@ class ChatState {
   final tools = <String, ToolActivity>{};
   final approvals = <String, ApprovalRequest>{};
   var planEntries = <PlanEntry>[];
-  final _pendingParts = <String, _PendingPart>{};
+  final _pendingParts = <(String, String), int>{};
 
   final _diffSummaryCache = <String, RunDiffSummary?>{};
 
@@ -98,31 +86,26 @@ class ChatState {
         createdAt: DateTime.now(),
       );
       messages[messageId] = msg;
-      if (!messageOrder.contains(messageId)) {
-        messageOrder.add(messageId);
-      }
+      messageOrder.add(messageId);
     }
 
     // Find or create part
-    var pending = _pendingParts[partId];
-    if (pending == null) {
+    final key = (messageId, partId);
+    final partIndex = _pendingParts[key];
+    if (partIndex == null) {
       // New part
       final part = MessagePart(
+        partId: partId,
         type: PartType.fromValue(
           delta.partType.isEmpty ? 'text' : delta.partType,
         ),
         text: delta.fullText.isNotEmpty ? delta.fullText : delta.delta,
       );
       msg.parts.add(part);
-      pending = _PendingPart(
-        messageId: messageId,
-        partIndex: msg.parts.length - 1,
-        partType: delta.partType,
-      );
-      _pendingParts[partId] = pending;
+      _pendingParts[key] = msg.parts.length - 1;
     } else {
       // Update existing part
-      final part = msg.parts[pending.partIndex];
+      final part = msg.parts[partIndex];
       if (delta.fullText.isNotEmpty) {
         part.text = delta.fullText;
       } else {
@@ -132,15 +115,21 @@ class ChatState {
   }
 
   void finalizeMessage(Message msg) {
-    messages[msg.id] = msg;
-    if (!messageOrder.contains(msg.id)) {
+    if (messages.containsKey(msg.id)) {
+      _pendingParts.removeWhere((key, _) => key.$1 == msg.id);
+    } else {
       messageOrder.add(msg.id);
     }
-    // Clean up pending parts for this message
-    _pendingParts.removeWhere((_, v) => v.messageId == msg.id);
+    messages[msg.id] = msg;
+    // A cached response may resume streaming after the chat is reopened.
+    for (var i = 0; i < msg.parts.length; i++) {
+      final id = msg.parts[i].partId;
+      if (id != null && id.isNotEmpty) _pendingParts[(msg.id, id)] = i;
+    }
   }
 
   void applyToolEvent(ToolEvent event) {
+    _childrenByParent = null;
     // Update the tool in tools map
     var tool = tools[event.callId];
     if (tool == null) {
@@ -198,9 +187,7 @@ class ChatState {
         createdAt: DateTime.now(),
       );
       messages[messageId] = newMsg;
-      if (!messageOrder.contains(messageId)) {
-        messageOrder.add(messageId);
-      }
+      messageOrder.add(messageId);
     }
   }
 
@@ -258,9 +245,7 @@ class ChatState {
     }
 
     _diffSummaryCache.remove(optimisticMessageId);
-    _pendingParts.removeWhere(
-      (_, value) => value.messageId == optimisticMessageId,
-    );
+    _pendingParts.removeWhere((key, _) => key.$1 == optimisticMessageId);
 
     // Keep optimistic non-text parts like local image attachments. The daemon
     // replay only streams authoritative text deltas, so dropping these parts
@@ -291,6 +276,7 @@ class ChatState {
     messages.clear();
     messageOrder.clear();
     tools.clear();
+    _childrenByParent = null;
     approvals.clear();
     planEntries = [];
     _pendingParts.clear();
@@ -300,27 +286,47 @@ class ChatState {
   void replaceWith(ChatState other) {
     reset();
     messages.addAll(other.messages);
+    // Late deltas for a replayed part must continue that part.
+    _pendingParts.addAll(other._pendingParts);
     messageOrder.addAll(other.messageOrder);
     tools.addAll(other.tools);
     approvals.addAll(other.approvals);
     planEntries = List<PlanEntry>.from(other.planEntries);
   }
 
+  Map<String, List<ToolActivity>>? _childrenByParent;
+
   List<ToolActivity> childToolsOf(String parentToolId) {
-    return tools.values
-        .where((t) => t.parentToolCallId == parentToolId)
-        .toList();
+    // Building a long transcript asks for children of every tool.
+    // Index once per batch instead of scanning the entire history per row.
+    final index = _childrenByParent ??= _indexChildren();
+    return index[parentToolId] ?? const [];
+  }
+
+  Map<String, List<ToolActivity>> _indexChildren() {
+    final index = <String, List<ToolActivity>>{};
+    for (final tool in tools.values) {
+      final parent = tool.parentToolCallId;
+      if (parent != null) (index[parent] ??= []).add(tool);
+    }
+    return index;
   }
 
   /// Computes an aggregate diff summary for the agent run following the user
   /// message identified by [userMessageId]. Returns null if no edit diffs
   /// exist in that run. Results are cached per user message ID.
-  RunDiffSummary? runDiffSummaryAfter(String userMessageId) {
+  RunDiffSummary? runDiffSummaryAfter(String userMessageId, {int? index}) {
     if (_diffSummaryCache.containsKey(userMessageId)) {
       return _diffSummaryCache[userMessageId];
     }
 
-    final startIdx = messageOrder.indexOf(userMessageId);
+    final startIdx =
+        index != null &&
+            index >= 0 &&
+            index < messageOrder.length &&
+            messageOrder[index] == userMessageId
+        ? index
+        : messageOrder.indexOf(userMessageId);
     if (startIdx < 0) return null;
 
     // Collect all agent messages until the next user message (or end).

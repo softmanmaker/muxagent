@@ -306,6 +306,7 @@ Map<String, dynamic> _serializeMessage(Message message) {
 Map<String, dynamic> _serializeMessagePart(MessagePart part) {
   return {
     'type': part.type.value,
+    if (part.partId != null) 'partId': part.partId,
     if (part.text != null) 'text': part.text,
     if (part.media != null) 'media': _serializeMedia(part.media!),
     if (part.tool != null) 'toolCallId': part.tool!.id,
@@ -574,6 +575,7 @@ MessagePart? _deserializeMessagePart(
   }
   final type = PartType.fromValue(typeValue);
   return MessagePart(
+    partId: json['partId'] as String?,
     type: type,
     text: json['text'] as String?,
     media: json['media'] is Map

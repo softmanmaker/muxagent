@@ -44,7 +44,7 @@ class SessionChatCacheRepository {
     SessionChatCacheEntry? entry;
     try {
       final db = await SessionDatabase.database;
-      final row = await db.transaction((txn) async {
+      entry = await db.transaction<SessionChatCacheEntry?>((txn) async {
         const table = SessionDatabase.sessionChatCacheTable;
         final rows = await txn.rawQuery(
           'SELECT session_id, machine_id, cache_state, cache_version, '
@@ -75,9 +75,12 @@ class SessionChatCacheRepository {
           }
           result[field] = utf8.decode(bytes.takeBytes());
         }
-        return result;
+        final json = result['chat_state_json'] as String;
+        if (json.length >= chunkSize) {
+          return compute(SessionChatCacheEntry.fromDatabaseRow, result);
+        }
+        return SessionChatCacheEntry.fromDatabaseRow(result);
       });
-      if (row != null) entry = SessionChatCacheEntry.fromDatabaseRow(row);
     } catch (error) {
       // A damaged local snapshot can be rebuilt from the paired machine.
       debugPrint('[ChatCache] Cannot read snapshot: ${error.runtimeType}');
@@ -143,14 +146,25 @@ class SessionChatCacheRepository {
 
   Future<void> upsert(SessionChatCacheEntry entry) async {
     final db = await SessionDatabase.database;
-    await db.insert(
-      SessionDatabase.sessionChatCacheTable,
-      entry.toDatabaseRow(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    _invalidations.remove(entry.sessionId);
+    // Reserve the write order before yielding to the encoder. Later
+    // invalidations must not be overtaken by a slow ready snapshot.
+    await db.transaction((txn) async {
+      final row = entry.isNonEmpty
+          ? await compute(_encodeSnapshot, entry)
+          : entry.toDatabaseRow();
+      await txn.insert(
+        SessionDatabase.sessionChatCacheTable,
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
     _cacheBySessionId[entry.sessionId] = entry;
     _changes.add(entry.sessionId);
   }
+
+  static Map<String, Object?> _encodeSnapshot(SessionChatCacheEntry entry) =>
+      entry.toDatabaseRow();
 
   void forgetMachine(String machineId) {
     for (final entry in _cacheBySessionId.values.toList()) {
@@ -172,8 +186,23 @@ class SessionChatCacheRepository {
     }
   }
 
-  Future<bool> markSessionCacheStale(String sessionId) async =>
-      await _markStale('session_id', sessionId) > 0;
+  // Share one SQLite update across a burst of deltas. A new snapshot
+  // starts a new generation even if the previous update is still pending.
+  final _invalidations = <String, Future<bool>>{};
+
+  Future<bool> markSessionCacheStale(String sessionId) {
+    return _invalidations.putIfAbsent(sessionId, () {
+      late final Future<bool> pending;
+      pending = _markStale('session_id', sessionId)
+          .then((count) => count > 0)
+          .whenComplete(() {
+            if (identical(_invalidations[sessionId], pending)) {
+              _invalidations.remove(sessionId);
+            }
+          });
+      return pending;
+    });
+  }
 
   Future<int> markMachineCachesStale(String machineId) =>
       _markStale('machine_id', machineId);

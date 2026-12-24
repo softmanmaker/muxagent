@@ -10,6 +10,7 @@ class SessionState {
   // begin session: session-init sent, waiting for session-ack.
   // active session: session key established and RPC allowed.
   SessionCrypto? session;
+  int responsesReceived = 0;
   String? clientEphemeralPubB64;
   KeyPair? clientEphemeralKeyPair;
   Completer<void>? sessionCompleter;
@@ -134,6 +135,7 @@ class SessionManager {
     final completer = state.pendingRpc.remove(msgId);
     state.pendingTimers.remove(msgId)?.cancel();
     if (completer != null && !completer.isCompleted) {
+      state.responsesReceived++;
       completer.complete(payload);
     }
   }

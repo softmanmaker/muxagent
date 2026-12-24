@@ -121,8 +121,8 @@ class ChatScreen extends GetView<ChatViewModel> {
                     // Track which approvals get rendered inline with their tool card
                     final renderedApprovalIds = <String>{};
 
-                    // Pre-build message widgets with run diff summary cards
-                    // inserted at run boundaries.
+                    // Keep row positions stable for focus and run summaries.
+                    // Defer bubble construction until the list requests a row.
                     final isRunning =
                         controller.sessionStatus.value == SessionStatus.running;
                     final messageWidgets = <Widget>[];
@@ -133,22 +133,27 @@ class ChatScreen extends GetView<ChatViewModel> {
                     final runsWithSummary = <String>{};
                     {
                       String? prevUserId;
-                      for (final msg in allMessages) {
+                      var prevUserIndex = -1;
+                      for (var i = 0; i < allMessages.length; i++) {
+                        final msg = allMessages[i];
                         if (msg.role == MessageRole.user) {
                           if (prevUserId != null &&
                               controller.chatState.runDiffSummaryAfter(
                                     prevUserId,
+                                    index: prevUserIndex,
                                   ) !=
                                   null) {
                             runsWithSummary.add(prevUserId);
                           }
                           prevUserId = msg.id;
+                          prevUserIndex = i;
                         }
                       }
                       if (prevUserId != null &&
                           !isRunning &&
                           controller.chatState.runDiffSummaryAfter(
                                 prevUserId,
+                                index: prevUserIndex,
                               ) !=
                               null) {
                         runsWithSummary.add(prevUserId);
@@ -182,18 +187,30 @@ class ChatScreen extends GetView<ChatViewModel> {
                       final wasLinked = renderedApprovalIds.contains(
                         approvalId,
                       );
-                      final bubble = _buildMessageItem(
+                      final foldDiffs =
+                          msg.role != MessageRole.user &&
+                          lastUserMessageId != null &&
+                          runsWithSummary.contains(lastUserMessageId);
+                      Widget buildBubble() => _buildMessageItem(
                         msg,
                         pendingApprovals,
                         renderedApprovalIds,
                         answers: answers,
                         approvalFocus: focusApproval ? focus : null,
                         isStreaming: isLast && isRunning,
-                        foldEditDiffs:
-                            msg.role != MessageRole.user &&
-                            lastUserMessageId != null &&
-                            runsWithSummary.contains(lastUserMessageId),
+                        foldEditDiffs: foldDiffs,
                       );
+                      // Approval linking and reactive question controls must
+                      // be evaluated inside this Obx before the list is built.
+                      final eager = msg.parts.any(
+                        (part) =>
+                            part.type == PartType.questions ||
+                            (part.type == PartType.tool &&
+                                pendingApprovals.isNotEmpty),
+                      );
+                      final bubble = eager
+                          ? buildBubble()
+                          : Builder(builder: (_) => buildBubble());
                       if (msg.id == messageId ||
                           (focusApproval &&
                               !wasLinked &&

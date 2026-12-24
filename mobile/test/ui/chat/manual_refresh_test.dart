@@ -19,9 +19,11 @@ import 'package:muxagent/usecases/transcribe_audio.dart';
 
 class _Cache extends SessionChatCacheRepository {
   SessionChatCacheEntry? saved;
+  Completer<void>? blockWrite;
 
   @override
   Future<void> upsert(SessionChatCacheEntry entry) async {
+    if (blockWrite != null) await blockWrite!.future;
     saved = entry;
   }
 
@@ -54,6 +56,32 @@ class _Recovery extends Fake implements ReconnectRecoveryCoordinator {
 }
 
 class _Events extends Fake implements EventRepository {
+  final incoming = StreamController<AgentEvent>.broadcast(sync: true);
+  int epoch = 7;
+
+  @override
+  Stream<AgentEvent> get events => incoming.stream;
+  @override
+  int streamEpochFor(String machineId) => epoch;
+
+  void delta(int seq, String text) {
+    incoming.add(
+      AgentEvent(
+        machineId: 'm',
+        sessionId: 's',
+        type: EventType.messageDelta,
+        at: DateTime.now(),
+        seq: seq,
+        messagePart: MessagePartEvent(
+          messageId: 'agent',
+          partId: 'agent',
+          role: MessageRole.agent,
+          delta: text,
+        ),
+      ),
+    );
+  }
+
   @override
   AgentSession? sessionById(String sessionId) => null;
   @override
@@ -100,6 +128,11 @@ class _Sessions extends Fake implements WsSessionRepository {
   bool hasSession(String machineId) => true;
 
   @override
+  Future<ReplayHeadSnapshot> fetchReplayHead({
+    required String machineId,
+  }) async => const ReplayHeadSnapshot(streamEpoch: 7, replayedThroughSeq: 55);
+
+  @override
   Future<AppSessionLoadResponseDto> loadSession({
     required String machineId,
     required String sessionId,
@@ -107,6 +140,7 @@ class _Sessions extends Fake implements WsSessionRepository {
     required String runtime,
     String? permissionMode,
     String? model,
+    bool Function()? cancelled,
   }) {
     loads++;
     expect(sessionId, 's');
@@ -155,7 +189,10 @@ void main() {
   late _Cache cache;
   late _Recovery recovery;
   late ChatViewModel vm;
+  late _Events events;
   setUp(() async {
+    events = _Events();
+    addTearDown(events.incoming.close);
     sessions = _Sessions();
     cache = _Cache();
     recovery = _Recovery();
@@ -171,7 +208,7 @@ void main() {
       );
     vm =
         ChatViewModel(
-            eventRepo: _Events(),
+            eventRepo: events,
             recovery: recovery,
             chatCacheRepo: cache,
             wsRepo: sessions,
@@ -235,11 +272,59 @@ void main() {
     },
   );
 
+  test('scoped history covers only earlier deltas in the same epoch', () async {
+    vm.subscribeEvents();
+    final loading = vm.refreshHistory(force: true);
+    await Future<void>.delayed(Duration.zero);
+    events.delta(54, 'restored agent');
+    events.delta(56, '!');
+    sessions.respond();
+    await loading;
+    String text() => vm.chatState.messages['agent']!.parts.single.text!;
+    expect(text(), 'restored agent!');
+    events.delta(55, 'restored agent');
+    expect(text(), 'restored agent!');
+    events.delta(57, '!');
+    expect(text(), 'restored agent!!');
+    events.epoch++;
+    events.delta(1, '?');
+    expect(text(), 'restored agent!!?');
+  });
+
+  test('navigation does not wait for the cache write', () async {
+    final pending = cache.blockWrite = Completer<void>();
+    final saved = cache.saved;
+    try {
+      expect(
+        await vm.prepareForClose().timeout(const Duration(seconds: 1)),
+        isTrue,
+      );
+      expect(cache.saved, same(saved));
+    } finally {
+      pending.complete();
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(cache.saved, isNot(same(saved)));
+  });
+
+  test('leaving during replay keeps the last complete cache', () async {
+    final saved = cache.saved;
+    final loading = vm.refreshHistory(force: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(sessions.loads, 1);
+    expect(await vm.prepareForClose(), isTrue);
+    sessions.respond();
+    await loading;
+    expect(cache.saved, same(saved));
+    expect(vm.chatState.messageOrder, ['tool-only']);
+  });
+
   for (final invalid in ['incomplete', 'wrong session', 'offline']) {
     test('preserve visible history and saved snapshot on $invalid', () async {
       final saved = cache.saved;
       final loading = vm.refreshHistory(force: true);
       if (invalid == 'offline') {
+        await Future<void>.delayed(Duration.zero);
         sessions.reply.completeError(StateError('offline'));
       } else {
         sessions.respond(

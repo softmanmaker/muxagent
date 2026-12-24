@@ -456,6 +456,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   bool _pendingTranscriptRepair = false;
   bool _pendingReconnectFallback = false;
   int _visibleTranscriptWatermark = 0;
+  ReplayHeadSnapshot? _coveredHistory;
   int _rebuildTranscriptWatermark = 0;
   String? _initialPrompt;
   bool _didAttemptInitialPrompt = false;
@@ -540,15 +541,16 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       return;
     }
     _subscriptionsAttached = true;
-    _subscribeEvents();
+    subscribeEvents();
     _subscribeSessionSnapshot();
     _subscribeRecoveryNotifications();
     _subscribeTransportState();
   }
 
-  void _subscribeEvents() {
+  @visibleForTesting
+  void subscribeEvents() {
     _eventSub = _eventRepo.events
-        .where((e) => e.sessionId == sessionId)
+        .where((e) => e.machineId == machineId && e.sessionId == sessionId)
         .listen(_handleEvent);
   }
 
@@ -602,13 +604,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   }
 
   Future<void> _openExistingSession() async {
+    final token = _recoveryEpoch;
     _isRebuilding = true;
     _attachSubscriptions();
     final hydrated =
         _chatCacheRepo.hydratedCacheForSession(sessionId) ??
         await _chatCacheRepo.reloadHydratedSession(sessionId);
-    if (isClosed) return;
-    _isRebuilding = false;
+    if (isClosed || token != _recoveryEpoch) return;
     if (hydrated != null) {
       _applyHydratedCache(hydrated);
       _lastCacheEntry = hydrated.entry;
@@ -629,10 +631,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _syncSessionSnapshotFromRepository();
     _lastCacheEntry =
         hydrated?.entry ?? _chatCacheRepo.cacheForSession(sessionId);
-    for (final event in _rebuildBacklog) {
-      _handleEvent(event);
-    }
-    _rebuildBacklog.clear();
+    await _restoreBufferedEvents(token);
+    if (isClosed || token != _recoveryEpoch) return;
 
     final needsRepair = _needsRepair(
       _lastCacheEntry,
@@ -669,6 +669,14 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   void _applyHydratedCache(SessionChatCacheHydrated hydrated) {
     chatState.replaceWith(hydrated.chatState);
     _visibleTranscriptWatermark = hydrated.entry.lastAppliedSeq;
+    final epoch = _eventRepo.streamEpochFor(machineId);
+    if (epoch != null &&
+        hydrated.entry.cacheState == SessionChatCacheState.ready) {
+      _coveredHistory = ReplayHeadSnapshot(
+        streamEpoch: epoch,
+        replayedThroughSeq: hydrated.entry.lastAppliedSeq,
+      );
+    }
     if (hydrated.entry.title.isNotEmpty) {
       sessionTitle.value = hydrated.entry.title;
     }
@@ -892,6 +900,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       'triggering=session.load-fallback',
     );
     final refreshed = await _chatCacheRepo.reloadSession(sessionId);
+    if (isClosed) return;
     _lastCacheEntry = refreshed;
     _pendingTranscriptRepair = true;
     if (!_canRepairSession()) {
@@ -1052,6 +1061,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final loadCwd = effectiveCwd.value.trim();
     final previousUiMode = uiMode.value;
 
+    _cacheWriteDebounce?.cancel();
     isRecoveringAfterReconnect.value = preserveVisible;
     if (preserveVisible) {
       _isRebuilding = true;
@@ -1080,6 +1090,18 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         sessionId,
       );
 
+      // Scoped history has seq=0. Capture the head BEFORE loading so a
+      // concurrent machine replay cannot append the same deltas again.
+      // Events produced during the load must remain eligible for delivery.
+      final knownBeforeLoad = _eventRepo.transcriptWatermarkFor(sessionId);
+      ReplayHeadSnapshot? head;
+      try {
+        head = await _wsRepo.fetchReplayHead(machineId: machineId);
+      } catch (error) {
+        // Older daemons can still serve session.load without events.head.
+        debugPrint('[ChatRecovery] unavailable replay head: $error');
+      }
+      if (isClosed || loadToken != _recoveryEpoch) return false;
       final response = await _wsRepo.loadSession(
         machineId: machineId,
         sessionId: sessionId,
@@ -1087,6 +1109,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         runtime: loadRuntime,
         permissionMode: mode.isNotEmpty && mode != 'default' ? mode : null,
         model: model,
+        cancelled: () => isClosed || loadToken != _recoveryEpoch,
       );
       if (!response.app.ok) {
         throw Exception('session.load failed');
@@ -1102,9 +1125,11 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         throw StateError('session.load replay incomplete');
       }
 
-      final replayState = _buildChatStateFromScopedReplay(
+      final replayState = await _buildChatStateFromScopedReplay(
         response.app.replay.events,
+        loadToken,
       );
+      if (isClosed || loadToken != _recoveryEpoch) return false;
       final loadedRuntime = response.app.runtime;
       final loadedCwd = response.app.cwd.isNotEmpty
           ? response.app.cwd
@@ -1129,7 +1154,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       if (isClosed || loadToken != _recoveryEpoch) return false;
       _syncSessionSnapshotFromRepository(applyPendingTruth: true);
 
-      for (final event in _rebuildBacklog) {
+      for (var i = 0; i < _rebuildBacklog.length; i++) {
+        if (i > 0 && i % 32 == 0) {
+          await Future<void>.delayed(Duration.zero);
+          if (isClosed || loadToken != _recoveryEpoch) return false;
+        }
+        final event = _rebuildBacklog[i];
+        if (_coveredByHistory(event, head)) continue;
         _applyTranscriptEventToState(
           event,
           replayState,
@@ -1145,12 +1176,17 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         effectiveCwd.value = loadedCwd;
       }
 
+      _coveredHistory = head;
       chatState.replaceWith(replayState);
       // Events arriving while the cache write awaits must go straight
       // into the replaced state, not into a backlog about to be cleared.
       _rebuildBacklog.clear();
       _isRebuilding = false;
       _visibleTranscriptWatermark = _rebuildTranscriptWatermark;
+      if (knownBeforeLoad > _visibleTranscriptWatermark &&
+          (head == null || knownBeforeLoad <= head.replayedThroughSeq)) {
+        _visibleTranscriptWatermark = knownBeforeLoad;
+      }
       _syncVisibleStateFromChatState();
       _syncSessionSnapshotFromRepository();
       await _flushVisibleSnapshot(promoteReady: true, force: true);
@@ -1164,10 +1200,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     } catch (e) {
       if (isClosed || loadToken != _recoveryEpoch) return false;
       if (preserveVisible && _rebuildBacklog.isNotEmpty) {
-        _isRebuilding = false;
-        for (final event in _rebuildBacklog) {
-          _handleEvent(event);
-        }
+        await _restoreBufferedEvents(loadToken);
+        if (isClosed || loadToken != _recoveryEpoch) return false;
       }
       if (refreshingHistory.value ||
           shouldToastSessionLoadError(
@@ -1204,7 +1238,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       _rebuildTranscriptWatermark = 0;
       _rebuildBacklog.clear();
       isRecoveringAfterReconnect.value = false;
-      if (!isClosed) {
+      if (!isClosed && loadToken == _recoveryEpoch) {
         if (uiMode.value != ChatUiMode.initialLoading) {
           isLoading.value = false;
         }
@@ -1218,6 +1252,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   void _resetTranscriptState() {
     chatState.reset();
     _visibleTranscriptWatermark = 0;
+    _coveredHistory = null;
     messages.clear();
     approvals.clear();
     planEntries.clear();
@@ -1237,11 +1272,17 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     planEntries: chatState.planEntries,
   );
 
-  ChatState _buildChatStateFromScopedReplay(
+  Future<ChatState> _buildChatStateFromScopedReplay(
     List<Map<String, dynamic>> replayEvents,
-  ) {
+    int loadToken,
+  ) async {
     final target = ChatState(sessionId: sessionId);
-    for (final payload in replayEvents) {
+    for (var i = 0; i < replayEvents.length; i++) {
+      if (i > 0 && i % 32 == 0) {
+        await Future<void>.delayed(Duration.zero);
+        if (isClosed || loadToken != _recoveryEpoch) break;
+      }
+      final payload = replayEvents[i];
       final event = EventEnvelopeParser.parseScopedReplayEvent(
         payload,
         machineId: machineId,
@@ -1259,6 +1300,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     return target;
   }
 
+  bool _coveredByHistory(AgentEvent event, ReplayHeadSnapshot? head) =>
+      head != null &&
+      event.seq > 0 &&
+      event.seq <= head.replayedThroughSeq &&
+      eventAffectsTranscript(event.type) &&
+      head.streamEpoch == _eventRepo.streamEpochFor(machineId);
+
   void _handleEvent(AgentEvent event) {
     _observeCommittedEventEvidence(event);
     if (_isRebuilding) {
@@ -1269,10 +1317,30 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       );
       return;
     }
+    _applyVisibleEvent(event);
+  }
+
+  Future<void> _restoreBufferedEvents(int token) async {
+    // Continue buffering until the last batch is committed so events
+    // arriving at a yield cannot overtake already queued deltas.
+    for (var i = 0; i < _rebuildBacklog.length; i++) {
+      if (i > 0 && i % 32 == 0) {
+        await Future<void>.delayed(Duration.zero);
+        if (isClosed || token != _recoveryEpoch) return;
+      }
+      _applyVisibleEvent(_rebuildBacklog[i]);
+    }
+    _isRebuilding = false;
+    if (_rebuildBacklog.isNotEmpty) _refreshMessages();
+    _rebuildBacklog.clear();
+  }
+
+  void _applyVisibleEvent(AgentEvent event) {
     _visibleTranscriptWatermark = _advanceTranscriptWatermark(
       _visibleTranscriptWatermark,
       event,
     );
+    if (_coveredByHistory(event, _coveredHistory)) return;
     _applyEventToState(event, chatState, updateVisibleCollections: true);
   }
 
@@ -1301,13 +1369,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       return current;
     }
     return event.seq > current ? event.seq : current;
-  }
-
-  int _persistedTranscriptWatermark() {
-    final repoWatermark = _eventRepo.transcriptWatermarkFor(sessionId);
-    return repoWatermark > _visibleTranscriptWatermark
-        ? repoWatermark
-        : _visibleTranscriptWatermark;
   }
 
   void _applyTranscriptEventToState(
@@ -1649,21 +1710,19 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _scrollToBottomInternal(animated: true, force: true);
   }
 
+  bool _messageRefreshPending = false;
+
   void _refreshMessages() {
-    void doRefresh() {
+    if (_messageRefreshPending) return;
+    _messageRefreshPending = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _messageRefreshPending = false;
+      if (isClosed || _isRebuilding) return;
       messages.value = chatState.orderedMessages;
       _scrollToBottom();
       _scheduleScrollStateSync();
       _scheduleSnapshotWrite();
-    }
-
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks ||
-        phase == SchedulerPhase.midFrameMicrotasks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => doRefresh());
-    } else {
-      doRefresh();
-    }
+    });
   }
 
   void _refreshApprovals() {
@@ -1698,7 +1757,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     required bool promoteReady,
     bool force = false,
   }) async {
-    if (isClosed) {
+    if (isClosed || _isRebuilding) {
       return;
     }
     _cacheFlushQueued = true;
@@ -1709,7 +1768,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       return;
     }
 
-    while (_cacheFlushQueued && !isClosed) {
+    while (_cacheFlushQueued && !_isRebuilding && !isClosed) {
       final queuedPromoteReady = _queuedPromoteReady;
       final queuedForce = _queuedForceFlush;
       _cacheFlushQueued = false;
@@ -1735,7 +1794,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
           chatState: chatState,
           configSnapshot: _eventRepo.sessionConfigSnapshotFor(sessionId),
           cacheState: nextState,
-          lastAppliedSeq: _persistedTranscriptWatermark(),
+          // Repository delivery is asynchronous. Never persist a cursor
+          // ahead of the events actually represented by this snapshot.
+          lastAppliedSeq: _visibleTranscriptWatermark,
         );
         _lastCacheEntry = entry;
       } finally {
@@ -2235,7 +2296,19 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   Future<bool> prepareForClose() async {
     _cacheWriteDebounce?.cancel();
     _cacheWriteDebounce = null;
-    await _flushVisibleSnapshot(promoteReady: _shouldPromoteCache, force: true);
+    // Never wait for an incomplete rebuild or a database write to pop.
+    if (_isRebuilding) {
+      _recoveryEpoch++;
+      return true;
+    }
+    unawaited(
+      _flushVisibleSnapshot(
+        promoteReady: _shouldPromoteCache,
+        force: true,
+      ).catchError((Object error) {
+        debugPrint('[ChatCache] close snapshot failed: $error');
+      }),
+    );
     return true;
   }
 

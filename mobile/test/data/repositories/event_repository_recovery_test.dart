@@ -252,6 +252,49 @@ void main() {
     );
 
     test(
+      'a large replay yields to timers and commits each event once',
+      () async {
+        const count = 10000;
+        const id = 'machine-1';
+        await repo.resync(id);
+        WsEvent delta(int i) => _messageDeltaWsEvent(
+          machineId: id,
+          sessionId: sessionId,
+          seq: i,
+          partId: 'p$i',
+          messageId: 'm$i',
+          text: '$i',
+        );
+        wsRepo.nextReplayPages = [
+          ReplayPage(
+            streamEpoch: 77,
+            events: List.generate(count, (i) => delta(i + 1)),
+          ),
+        ];
+        wsRepo.nextReplaySummary = const ReplaySummary(
+          status: ReplayResyncStatus.ok,
+          streamEpoch: 77,
+          replayedThroughSeq: count,
+        );
+        final seen = <int>[];
+        final sub = repo.events.listen((event) => seen.add(event.seq));
+        int? intermediate;
+        Timer.run(() {
+          intermediate = repo.lastSeqFor(id);
+          wsRepo.emitEvent(delta(count));
+          wsRepo.emitEvent(delta(count + 1));
+        });
+        final result = await repo.resync(id);
+        await Future<void>.delayed(Duration.zero);
+        expect(result.outcome, ResyncOutcome.complete);
+        expect(intermediate, inInclusiveRange(1, count - 1));
+        expect(seen, List.generate(count + 1, (i) => i + 1));
+        expect(repo.lastSeqFor(id), count + 1);
+        await sub.cancel();
+      },
+    );
+
+    test(
       'a live event after a gap cannot skip missing events during recovery',
       () async {
         WsEvent delta(int i) => _messageDeltaWsEvent(

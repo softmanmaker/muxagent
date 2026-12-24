@@ -88,6 +88,30 @@ void main() {
       expect(restored?.isRenderable, isFalse);
     });
 
+    test('a resumed part updates the cached message in place', () async {
+      final repo = SessionChatCacheRepository();
+      MessagePartEvent part(String text) => MessagePartEvent(
+        messageId: 'response',
+        partId: 'p',
+        role: MessageRole.agent,
+        fullText: text,
+      );
+      await repo.persistSnapshot(
+        sessionId: 's',
+        machineId: 'm',
+        title: '',
+        chatState: ChatState(sessionId: 's')..applyDelta(part('start')),
+        configSnapshot: const SessionConfigSnapshot(),
+        cacheState: SessionChatCacheState.ready,
+        lastAppliedSeq: 1,
+      );
+      final restored = await SessionChatCacheRepository().reloadHydratedSession(
+        's',
+      );
+      final state = restored!.chatState..applyDelta(part('start and end'));
+      expect(state.orderedMessages.single.parts.single.text, 'start and end');
+    });
+
     test('persistSnapshot round-trips a hydrated chat cache', () async {
       final repository = SessionChatCacheRepository();
       final chatState = ChatState(sessionId: 'session-1');

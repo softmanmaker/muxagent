@@ -33,12 +33,19 @@ class MediaPart {
 }
 
 class MessagePart {
+  final String? partId;
   PartType type;
   String? text;
   MediaPart? media;
   ToolActivity? tool;
 
-  MessagePart({required this.type, this.text, this.media, this.tool});
+  MessagePart({
+    this.partId,
+    required this.type,
+    this.text,
+    this.media,
+    this.tool,
+  });
 
   Map<String, dynamic> toJson() => {
     'type': type.value,

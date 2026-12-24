@@ -178,6 +178,7 @@ class RelayWsClient {
   Future<bool> probe(String id, {bool? sync}) async {
     final session = _sessions.getSession(id);
     if (session == null) return false;
+    final responses = _sessions.getState(id)?.responsesReceived;
     try {
       await callRpc(
         machineId: id,
@@ -186,7 +187,15 @@ class RelayWsClient {
       );
       // A capacity error is still an authenticated response from this session.
       return identical(session, _sessions.getSession(id));
-    } catch (_) {
+    } catch (error) {
+      if (error == 'rpc timeout' &&
+          identical(session, _sessions.getSession(id))) {
+        // A different authenticated reply during this echo proves liveness.
+        if (responses != _sessions.getState(id)?.responsesReceived) return true;
+        if (sync == null) {
+          await _handleMachineTransportFailure(id, error, probe: true);
+        }
+      }
       return false;
     }
   }
@@ -527,7 +536,12 @@ class RelayWsClient {
     if (!identical(session, _sessions.getSession(machineId)))
       throw StateError('session superseded');
     final timeout = switch (method) {
-      'echo' => const Duration(seconds: 4),
+      'echo' =>
+        syncing.contains(machineId)
+            ? const Duration(seconds: 12)
+            : const Duration(seconds: 4),
+      'session.load' => const Duration(seconds: 60),
+      'session.historyPage' => const Duration(seconds: 30),
       'events.head' ||
       'events.resync' ||
       'events.resyncPage' ||
@@ -568,13 +582,21 @@ class RelayWsClient {
       }
       return await completer.future;
     } catch (e) {
-      if (method != directOfferMethod &&
+      // Probes evaluate liveness above. A slow history or metadata RPC
+      // during catch-up must not tear down the session on its own.
+      final syncTimeout =
+          e == 'rpc timeout' &&
+          (syncing.contains(machineId) ||
+              method == 'echo' ||
+              method == 'session.load' ||
+              method == 'session.historyPage' ||
+              method == 'events.resync' ||
+              method == 'events.resyncPage' ||
+              method == 'events.head');
+      if (!syncTimeout &&
+          method != directOfferMethod &&
           identical(session, _sessions.getSession(machineId))) {
-        await _handleMachineTransportFailure(
-          machineId,
-          e,
-          probe: method == 'echo',
-        );
+        await _handleMachineTransportFailure(machineId, e);
       }
       rethrow;
     }

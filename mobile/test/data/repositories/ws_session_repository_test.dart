@@ -601,6 +601,39 @@ void main() {
       },
     );
 
+    test('catch-up passes 64 pages and stops at the initial head', () async {
+      final relay = FakeRelayWsClient(nextPayload: {})
+        ..queuedPayloads.addAll([
+          for (var seq = 1; seq <= 80; seq++)
+            {
+              'result': {
+                'events': [
+                  {'seq': seq},
+                ],
+                'status': 'ok',
+                'streamEpoch': 42,
+                'replayedThroughSeq': 79 + seq,
+                'hasMore': true,
+                'nextAfterSeq': seq,
+              },
+            },
+        ]);
+      final repo = WsSessionRepository(
+        relay: relay,
+        sessions: SessionManager(),
+      );
+      final delivered = <int>[];
+      final summary = await repo.consumeResyncPages(
+        machineId: 'm',
+        lastSeq: 0,
+        streamEpoch: 42,
+        onPage: (page) =>
+            delivered.add(page.events.single.payload['seq'] as int),
+      );
+      expect(delivered, List.generate(80, (i) => i + 1));
+      expect(summary.replayedThroughSeq, 80);
+    });
+
     test('action helpers own rpc methods and ack semantics', () async {
       final relay = FakeRelayWsClient(
         nextPayload: {

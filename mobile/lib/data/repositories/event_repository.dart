@@ -201,6 +201,9 @@ class EventRepository {
   int lastSeqFor(String machineId) =>
       _replayCursorByMachine[machineId]?.lastSeq ?? 0;
 
+  int? streamEpochFor(String machineId) =>
+      _replayCursorByMachine[machineId]?.streamEpoch;
+
   int transcriptWatermarkFor(String sessionId) =>
       _transcriptSeqBySession[sessionId] ?? 0;
 
@@ -975,7 +978,7 @@ class EventRepository {
         machineId: machineId,
         lastSeq: lastSeq,
         streamEpoch: streamEpoch,
-        onPage: (page) {
+        onPage: (page) async {
           check();
           if (page.streamEpoch != streamEpoch) {
             throw const FormatException('replay stream changed');
@@ -987,11 +990,12 @@ class EventRepository {
             throw Exception('inconsistent replay epoch during resync');
           }
           responseEpoch = page.streamEpoch;
-          highestSeqApplied = _applyReplayPage(
+          highestSeqApplied = await _applyReplayPage(
             machineId,
             streamEpoch: page.streamEpoch,
             events: page.events,
             highestSeqApplied: highestSeqApplied,
+            check: check,
             onSeqAccounted: (seq) {
               if (seq > highestSeqAccountedFor) {
                 highestSeqAccountedFor = seq;
@@ -1115,13 +1119,14 @@ class EventRepository {
     fence.bufferedEvents.clear();
   }
 
-  int _applyReplayPage(
+  Future<int> _applyReplayPage(
     String machineId, {
     required int streamEpoch,
     required Iterable<WsEvent> events,
     required int highestSeqApplied,
     required void Function(int seq) onSeqAccounted,
-  }) {
+    required void Function() check,
+  }) async {
     var nextHighest = highestSeqApplied;
     final existing = _replayCursorByMachine[machineId];
     if (existing == null || existing.streamEpoch != streamEpoch) {
@@ -1131,7 +1136,12 @@ class EventRepository {
       );
     }
 
+    var processed = 0;
     for (final wsEvent in events) {
+      if (++processed % 32 == 0) {
+        await Future<void>.delayed(Duration.zero);
+        check();
+      }
       final event = _parseWsEvent(wsEvent);
       if (event == null || event.type == null) {
         continue;

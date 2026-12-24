@@ -54,7 +54,6 @@ class ReplayHeadSnapshot {
 
 const _pagedResyncMaxBytes = 256 * 1024;
 const _pagedResyncMaxEvents = 128;
-const _pagedResyncMaxPages = 64;
 
 class WsSessionRepository {
   final RelayWsClient _relay;
@@ -157,6 +156,7 @@ class WsSessionRepository {
     required String runtime,
     String? permissionMode,
     String? model,
+    bool Function()? cancelled,
   }) async {
     final first = await _relay.callRpcDecoded(
       machineId: machineId,
@@ -181,7 +181,9 @@ class WsSessionRepository {
         params: {'token': token, 'offset': offset},
         decode: (data) => data,
       ),
+      cancelled: cancelled,
     );
+    if (cancelled?.call() == true) throw StateError('history load cancelled');
     return AppSessionLoadResponseDto.fromJson(result);
   }
 
@@ -347,12 +349,9 @@ class WsSessionRepository {
     required ResyncPageConsumer onPage,
   }) async {
     var pageAfterSeq = lastSeq;
-    ReplayResyncStatus? status;
     int? responseEpoch;
-    var replayedThroughSeq = lastSeq;
-    var truncatedByPageLimit = true;
-
-    for (var pageIndex = 0; pageIndex < _pagedResyncMaxPages; pageIndex++) {
+    int? initialHead;
+    while (true) {
       final response = await _relay.callRpcDecoded(
         machineId: machineId,
         method: 'events.resyncPage',
@@ -369,12 +368,12 @@ class WsSessionRepository {
         RpcResyncStatusDto.gap => ReplayResyncStatus.gap,
         RpcResyncStatusDto.reset => ReplayResyncStatus.reset,
       };
-      status ??= pageStatus;
+      initialHead ??= response.replayedThroughSeq;
       responseEpoch ??= response.streamEpoch;
       if (responseEpoch != response.streamEpoch) {
         throw Exception('inconsistent resync pagination epoch');
       }
-      replayedThroughSeq = response.replayedThroughSeq;
+
       if (pageStatus == ReplayResyncStatus.ok && response.events.isNotEmpty) {
         await onPage(
           ReplayPage(
@@ -387,29 +386,31 @@ class WsSessionRepository {
         );
       }
 
-      if (status != ReplayResyncStatus.ok || !response.hasMore) {
-        truncatedByPageLimit = false;
-        break;
+      if (pageStatus != ReplayResyncStatus.ok || !response.hasMore) {
+        return ReplaySummary(
+          status: pageStatus,
+          streamEpoch: responseEpoch,
+          replayedThroughSeq: response.replayedThroughSeq,
+        );
       }
-      if (response.nextAfterSeq <= pageAfterSeq) {
-        throw Exception('invalid resync pagination cursor');
+      if (response.events.isEmpty ||
+          response.nextAfterSeq <= pageAfterSeq ||
+          response.nextAfterSeq != response.events.last['seq'] ||
+          response.nextAfterSeq > response.replayedThroughSeq) {
+        throw const FormatException('invalid resync pagination cursor');
       }
       pageAfterSeq = response.nextAfterSeq;
+      // Bound catch-up by the first head. Live events beyond it are fenced
+      // by EventRepository, even if the producer outpaces pagination.
+      if (pageAfterSeq >= initialHead) {
+        return ReplaySummary(
+          status: pageStatus,
+          streamEpoch: responseEpoch,
+          replayedThroughSeq: pageAfterSeq,
+        );
+      }
+      await Future<void>.delayed(Duration.zero);
     }
-
-    if (truncatedByPageLimit) {
-      throw Exception('resync pagination exceeded page budget');
-    }
-
-    if (status == null || responseEpoch == null) {
-      throw Exception('missing resync pagination response');
-    }
-
-    return ReplaySummary(
-      status: status,
-      streamEpoch: responseEpoch,
-      replayedThroughSeq: replayedThroughSeq,
-    );
   }
 
   List<WsEvent> _mapReplayWsEvents({
