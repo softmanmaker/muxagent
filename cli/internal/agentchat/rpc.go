@@ -67,6 +67,18 @@ func (s *Service) HandleRPC(ctx context.Context, payload appwire.RPCRequest) (an
 		return nil, "notification unavailable"
 	case "runtime.list":
 		return s.RuntimeList(ctx)
+	case "runtime.modelOptions":
+		provider, ok := s.runtime.(interface {
+			CodexModels(context.Context) ([]acpprotocol.SessionConfigOption, error)
+		})
+		if !ok {
+			return nil, "model options unavailable"
+		}
+		opts, err := provider.CodexModels(ctx)
+		if err != nil {
+			return nil, err.Error()
+		}
+		return acpprotocol.SetSessionConfigOptionResponse{ConfigOptions: opts}, ""
 	case "session.create":
 		params, err := appwire.DecodeCreateSessionParams(payload.Params)
 		if err != nil {
@@ -286,7 +298,19 @@ func (s *Service) CreateSession(ctx context.Context, params appwire.CreateSessio
 		}
 	}
 
-	sessionID, actualRuntime, acpResp, err := s.runtime.NewSession(ctx, requestedRuntime, actualCWD, permissionMode)
+	create := s.runtime.NewSession
+	if params.Codex != nil {
+		provider, ok := s.runtime.(interface {
+			NewConfiguredSession(context.Context, string, string, string, *appwire.CodexPreferences) (string, string, acpprotocol.NewSessionResponse, error)
+		})
+		if !ok || requestedRuntime != "codex" {
+			return nil, "Codex settings unavailable"
+		}
+		create = func(ctx context.Context, rid, cwd, mode string) (string, string, acpprotocol.NewSessionResponse, error) {
+			return provider.NewConfiguredSession(ctx, rid, cwd, mode, params.Codex)
+		}
+	}
+	sessionID, actualRuntime, acpResp, err := create(ctx, requestedRuntime, actualCWD, permissionMode)
 	if err != nil {
 		return nil, err.Error()
 	}

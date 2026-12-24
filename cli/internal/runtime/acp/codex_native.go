@@ -22,13 +22,14 @@ import (
 type object = map[string]any
 type Codex struct {
 	*Client
-	shared      bool
-	desktopMeta map[string]threadData
-	catalog     modelCatalog
-	mu          sync.Mutex
-	sessions    map[string]codexSettings
-	turns       map[string]*activeTurn
-	stored      func(string) []p.SessionConfigOption
+	shared          bool
+	desktopMeta     map[string]threadData
+	desktopSettings map[string]threadSettings
+	catalog         modelCatalog
+	mu              sync.Mutex
+	sessions        map[string]codexSettings
+	turns           map[string]*activeTurn
+	stored          func(string) []p.SessionConfigOption
 }
 
 func codexHome(env map[string]string) string {
@@ -118,7 +119,7 @@ func (c *Codex) Start(ctx context.Context) error {
 	if err = c.transport.Start(ctx); err != nil {
 		return err
 	}
-	_, err = c.transport.Call(ctx, "initialize", object{"clientInfo": object{"name": "muxagent", "version": "1.0.0"}})
+	_, err = c.transport.Call(ctx, "initialize", object{"clientInfo": object{"name": "muxagent", "version": "1.0.0"}, "capabilities": object{"experimentalApi": true}})
 	if err == nil {
 		err = c.transport.Notify("initialized", object{})
 	}
@@ -223,7 +224,7 @@ func preset(mode string) (string, string, string) {
 	}
 }
 
-func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTurns bool) (threadResult, []p.SessionConfigOption, error) {
+func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTurns bool, prefs *appwire.CodexPreferences) (threadResult, []p.SessionConfigOption, error) {
 	var r threadResult
 	resolved, err := expandAndValidateCWD(cwd)
 	if err != nil {
@@ -251,6 +252,29 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	if cwd != "" {
 		params["cwd"] = cwd
 	}
+	if prefs != nil {
+		if err := s.set("model", prefs.Model); err != nil {
+			return r, nil, err
+		}
+		if prefs.Effort != "" {
+			if err := s.set("reasoning_effort", prefs.Effort); err != nil {
+				return r, nil, err
+			}
+		}
+		if prefs.Fast {
+			if err := s.set("fast", "on"); err != nil {
+				return r, nil, err
+			}
+		}
+		params["model"] = s.model
+		if s.effort != "" {
+			params["config"] = object{"model_reasoning_effort": s.effort}
+		}
+		params["serviceTier"] = nil
+		if s.fast {
+			params["serviceTier"] = s.tier()
+		}
+	}
 	method := "thread/start"
 	if id != "" {
 		// Opening history must never acquire the desktop's writer lease.
@@ -267,33 +291,39 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 	if r.Thread.ID == "" || id != "" && r.Thread.ID != id {
 		return r, nil, errors.New("unexpected Codex thread")
 	}
-	s.model = first(r.Model, r.Thread.Model)
-	s.effort = first(r.ReasoningEffort, r.Thread.ReasoningEffort)
-	s.fast = r.ServiceTier == "priority" || r.ServiceTier == "fast" || (r.ServiceTier != "" && r.ServiceTier == s.selected().Fast)
-	if id != "" && c.stored != nil {
-		for _, o := range c.stored(id) {
-			switch o.ID {
-			case "fast":
-				s.fast = o.CurrentValue == "on"
-				if v, ok := o.Meta["preferred"].(bool); ok {
-					s.fast = v
-				}
-			case "reasoning_effort":
-				s.effort = o.CurrentValue
-			case "model":
-				if len(s.models) == 0 {
-					for _, v := range o.Options.Flatten() {
-						s.models = append(s.models, codexModel{ID: v.Value, Name: v.Name})
+	if prefs == nil {
+		s.model = first(r.Model, r.Thread.Model)
+		s.effort = first(r.ReasoningEffort, r.Thread.ReasoningEffort)
+		s.fast = r.ServiceTier == "priority" || r.ServiceTier == "fast" || (r.ServiceTier != "" && r.ServiceTier == s.selected().Fast)
+		if id != "" && c.stored != nil {
+			for _, o := range c.stored(id) {
+				switch o.ID {
+				case "fast":
+					s.fast = o.CurrentValue == "on"
+					if v, ok := o.Meta["preferred"].(bool); ok {
+						s.fast = v
 					}
-				}
-				if model == "" {
-					model = o.CurrentValue
+				case "reasoning_effort":
+					s.effort = o.CurrentValue
+				case "model":
+					if len(s.models) == 0 {
+						for _, v := range o.Options.Flatten() {
+							s.models = append(s.models, codexModel{ID: v.Value, Name: v.Name})
+						}
+					}
+					if model == "" {
+						model = o.CurrentValue
+					}
 				}
 			}
 		}
-	}
-	if model != "" {
-		_ = s.set("model", model)
+		if c.shared && r.Thread.Model != "" {
+			// A phone cache can predate the desktop's last completed turn.
+			s.model = r.Thread.Model
+			s.effort = first(r.Thread.ReasoningEffort, s.effort)
+		} else if model != "" {
+			_ = s.set("model", model)
+		}
 	}
 	s.normalize()
 	c.mu.Lock()
@@ -301,13 +331,21 @@ func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTu
 		// A refresh can race a send or a settings change.
 		s = existing
 	}
+	if settings, ok := c.desktopSettings[r.Thread.ID]; ok {
+		settings.apply(&s)
+		delete(c.desktopSettings, r.Thread.ID)
+	}
 	c.sessions[r.Thread.ID] = s
 	c.mu.Unlock()
 	return r, s.options(), nil
 }
 
 func (c *Codex) NewSession(ctx context.Context, cwd, mode string) (p.NewSessionResponse, error) {
-	r, o, err := c.open(ctx, "", cwd, mode, "", false)
+	return c.NewConfiguredSession(ctx, cwd, mode, nil)
+}
+
+func (c *Codex) NewConfiguredSession(ctx context.Context, cwd, mode string, prefs *appwire.CodexPreferences) (p.NewSessionResponse, error) {
+	r, o, err := c.open(ctx, "", cwd, mode, "", false, prefs)
 	return p.NewSessionResponse{SessionID: r.Thread.ID, ConfigOptions: o}, err
 }
 
@@ -315,7 +353,7 @@ func (c *Codex) LoadSessionScoped(ctx context.Context, id, cwd, mode, model stri
 	if id == "" {
 		return p.LoadSessionResponse{}, nil, errors.New("missing thread ID")
 	}
-	r, o, err := c.open(ctx, id, cwd, mode, model, true)
+	r, o, err := c.open(ctx, id, cwd, mode, model, true, nil)
 	if err != nil {
 		return p.LoadSessionResponse{}, nil, err
 	}
@@ -341,7 +379,7 @@ func (c *Codex) LoadSession(ctx context.Context, id, cwd, mode, model string) (p
 	if id == "" {
 		return p.LoadSessionResponse{}, errors.New("missing thread ID")
 	}
-	_, opts, err := c.open(ctx, id, cwd, mode, model, false)
+	_, opts, err := c.open(ctx, id, cwd, mode, model, false, nil)
 	return p.LoadSessionResponse{ConfigOptions: opts}, err
 }
 
@@ -429,15 +467,31 @@ func (c *Codex) SetMode(ctx context.Context, id, mode string) error {
 
 func (c *Codex) SetConfigOption(ctx context.Context, id, key, value string) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	s, ok := c.sessions[id]
+	c.mu.Unlock()
 	if !ok {
 		return errors.New("unknown session")
 	}
 	if err := s.set(key, value); err != nil {
 		return err
 	}
+	if c.shared {
+		if _, err := c.transport.Call(ctx, "thread/settings/update", s.updateParams(id, key)); err != nil {
+			return err
+		}
+	}
+	c.mu.Lock()
+	s, ok = c.sessions[id]
+	if !ok {
+		c.mu.Unlock()
+		return errors.New("unknown session")
+	}
+	if err := s.set(key, value); err != nil {
+		c.mu.Unlock()
+		return err
+	}
 	c.sessions[id] = s
+	c.mu.Unlock()
 	opts := s.options()
 	category, typ := "model", appwire.EventModelChanged
 	if key == "mode" {

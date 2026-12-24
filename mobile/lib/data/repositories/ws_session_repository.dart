@@ -129,22 +129,39 @@ class WsSessionRepository {
     );
   }
 
+  Future<List<AcpSessionConfigSelectOptionDto>> codexModels(
+    String machineId,
+  ) async {
+    final option = await _relay.callRpcDecoded(
+      machineId: machineId,
+      method: 'runtime.modelOptions',
+      decode: (json) => AcpSessionConfigOptionDto.fromJson(
+        (json['configOptions'] as List).single as Map<String, dynamic>,
+      ),
+    );
+    return option.options.flatten();
+  }
+
   Future<AppSessionCreateResponseDto> createSession({
     required String machineId,
     required String cwd,
     required String runtime,
     bool useWorktree = false,
     String? permissionMode,
+    Map<String, dynamic>? codex,
   }) async {
     return _relay.callRpcDecoded(
       machineId: machineId,
       method: 'session.create',
-      params: RpcSessionCreateParamsDto(
-        cwd: cwd,
-        runtime: runtime,
-        useWorktree: useWorktree,
-        permissionMode: permissionMode,
-      ).toJson(),
+      params: {
+        if (codex != null) 'codex': codex,
+        ...RpcSessionCreateParamsDto(
+          cwd: cwd,
+          runtime: runtime,
+          useWorktree: useWorktree,
+          permissionMode: permissionMode,
+        ).toJson(),
+      },
       decode: AppSessionCreateResponseDto.fromJson,
     );
   }

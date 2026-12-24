@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:muxagent/data/local/session_database.dart';
+import 'package:muxagent/data/services/ws/models/acp_session_models.dart';
 import 'package:muxagent/data/repositories/event_repository.dart';
 import 'package:muxagent/data/repositories/runtime_preference_repository.dart';
 import 'package:muxagent/data/repositories/session_chat_cache_repository.dart';
@@ -144,6 +145,58 @@ void main() {
       viewModel.eventRepo.dispose();
       viewModel.machineRepo.dispose();
       Get.reset();
+    });
+
+    testWidgets('Codex creation uses options of the selected model', (
+      tester,
+    ) async {
+      const runtime = RuntimeOption(
+        id: 'codex',
+        label: 'Codex',
+        defaultModeId: 'read-only',
+        ready: true,
+        modeOptions: [],
+      );
+      const capable = AcpSessionConfigSelectOptionDto(
+        value: 'future',
+        name: 'Future',
+        meta: {
+          'efforts': ['low', 'ultra'],
+          'defaultEffort': 'low',
+          'fast': true,
+        },
+      );
+      const basic = AcpSessionConfigSelectOptionDto(
+        value: 'basic',
+        name: 'Basic',
+      );
+      viewModel.selectedMachine.value = _machine();
+      viewModel.availableRuntimes.value = [runtime];
+      viewModel.selectedRuntime.value = runtime;
+      viewModel.models.assignAll([capable, basic]);
+      await tester.pumpWidget(
+        localizedTestApp(child: const NewSessionScreen()),
+      );
+      expect(viewModel.codexPreferences, isNull);
+      viewModel.selectModel(capable);
+      await tester.pumpAndSettle();
+      expect(viewModel.effort.value, 'low');
+      await tester.ensureVisible(find.text('ultra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('ultra'));
+      await tester.ensureVisible(find.text('Fast'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fast'));
+      await tester.pumpAndSettle();
+      expect(viewModel.codexPreferences, {
+        'model': 'future',
+        'effort': 'ultra',
+        'fast': true,
+      });
+      viewModel.selectModel(basic);
+      await tester.pump();
+      expect(viewModel.codexPreferences, {'model': 'basic', 'fast': false});
+      expect(find.text('ultra'), findsNothing);
     });
 
     testWidgets('renders the v2 labels, mode cards, and worktree row', (

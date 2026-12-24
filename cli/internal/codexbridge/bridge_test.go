@@ -13,6 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDesktopSettingsBridge(t *testing.T) {
+	var input, gui bytes.Buffer
+	b := bridge{input: &input, desktop: &gui, prefix: "mux-"}
+	require.NoError(t, b.upstream(nil, []byte(`{"method":"thread/resume","id":3,"params":{"threadId":"abc"}}`)))
+	require.NoError(t, b.downstream([]byte(`{"id":3,"result":{"thread":{"id":"abc","turns":["private"]},"model":"future","reasoningEffort":"high","serviceTier":"priority","sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request"}}`)))
+	require.Contains(t, string(b.settings["abc"]), "thread/settings/updated")
+	require.NotContains(t, string(b.settings["abc"]), "private")
+	b.peer = &peer{prefix: "mux-1/", out: make(chan []byte, 2)}
+	require.NoError(t, b.upstream(b.peer, []byte(`{"method":"thread/settings/update","id":2,"params":{"threadId":"abc","effort":"low"}}`)))
+	require.Contains(t, input.String(), "mux-1/2")
+}
+
 func TestBridgeRouting(t *testing.T) {
 	var input, gui bytes.Buffer
 	p := &peer{prefix: "mux-1/", out: make(chan []byte, 8)}

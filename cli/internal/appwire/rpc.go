@@ -38,11 +38,18 @@ func MarshalRPCResponse(result any, err string) ([]byte, error) {
 	return json.Marshal(rpcResponseEnvelope{Result: result, Error: err})
 }
 
+type CodexPreferences struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
+	Fast   bool   `json:"fast"`
+}
+
 type CreateSessionParams struct {
-	CWD            string `json:"cwd"`
-	PermissionMode string `json:"permissionMode,omitempty"`
-	Runtime        string `json:"runtime"`
-	UseWorktree    bool   `json:"useWorktree,omitempty"`
+	Codex          *CodexPreferences `json:"codex,omitempty"`
+	CWD            string            `json:"cwd"`
+	PermissionMode string            `json:"permissionMode,omitempty"`
+	Runtime        string            `json:"runtime"`
+	UseWorktree    bool              `json:"useWorktree,omitempty"`
 }
 
 type LoadSessionParams struct {

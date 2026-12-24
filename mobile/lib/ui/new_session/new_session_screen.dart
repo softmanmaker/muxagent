@@ -119,6 +119,7 @@ class NewSessionScreen extends GetView<NewSessionViewModel> {
                         ),
                         const SizedBox(height: 8),
                         Obx(() => _buildModeSelector()),
+                        Obx(_buildCodexOptions),
                         const SizedBox(height: 24),
 
                         _buildFieldLabel(Tx.newGitWorktree.tr),
@@ -418,6 +419,85 @@ class NewSessionScreen extends GetView<NewSessionViewModel> {
               ],
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _buildCodexOptions() {
+    if (controller.selectedRuntime.value?.id != 'codex') {
+      return const SizedBox.shrink();
+    }
+    final enabled = !controller.isLoading.value;
+    final selected = controller.model.value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 20),
+        _buildFieldLabel(Tx.sessionSettingsModel.tr),
+        if (controller.loadingModels.value)
+          const LinearProgressIndicator()
+        else if (controller.modelError.value)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(Tx.modelOptionsFailed.tr),
+            trailing: IconButton(
+              icon: const Icon(Icons.refresh),
+              onPressed: controller.loadModels,
+            ),
+          )
+        else
+          DropdownButton<String>(
+            isExpanded: true,
+            value: selected?.value ?? '',
+            items: [
+              DropdownMenuItem(
+                value: '',
+                child: Text(Tx.newUseRuntimeDefaultMode.tr),
+              ),
+              for (final option in controller.models)
+                DropdownMenuItem(
+                  value: option.value,
+                  child: Text(option.name, overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: enabled
+                ? (id) => controller.selectModel(
+                    controller.models.firstWhereOrNull(
+                      (item) => item.value == id,
+                    ),
+                  )
+                : null,
+          ),
+        if (selected != null) ...[
+          if (controller.efforts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _buildFieldLabel(Tx.reasoningEffort.tr),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final level in controller.efforts)
+                  ChoiceChip(
+                    label: Text(level),
+                    selected: controller.effort.value == level,
+                    onSelected: enabled
+                        ? (_) => controller.effort.value = level
+                        : null,
+                  ),
+              ],
+            ),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Fast'),
+            subtitle: controller.supportsFast
+                ? null
+                : Text(Tx.fastUnavailable.tr),
+            value: controller.fast.value,
+            onChanged: enabled && controller.supportsFast
+                ? (v) => controller.fast.value = v
+                : null,
+          ),
+        ],
       ],
     );
   }
@@ -1164,7 +1244,10 @@ class NewSessionScreen extends GetView<NewSessionViewModel> {
           ((runtimes.length == 1) ||
               (controller.selectedRuntime.value != null));
       final canCreate =
-          hasMachine && hasRuntimeSelection && !controller.isLoading.value;
+          hasMachine &&
+          hasRuntimeSelection &&
+          !controller.isLoading.value &&
+          !controller.isLoadingRuntimes.value;
 
       return GestureDetector(
         onTap: canCreate

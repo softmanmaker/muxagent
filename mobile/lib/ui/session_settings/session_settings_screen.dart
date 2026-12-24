@@ -125,6 +125,23 @@ class SessionSettingsScreen extends StatelessWidget {
                     },
                   ),
                   const SizedBox(height: 16),
+                  if (codex && chatVm.availableModes.isNotEmpty) ...[
+                    _sectionLabel(Tx.newMode.tr),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final mode in chatVm.availableModes)
+                          ChoiceChip(
+                            label: Text(mode.label),
+                            selected: chatVm.currentMode.value?.id == mode.id,
+                            onSelected: enabled && !chatVm.isChangingMode.value
+                                ? (_) => chatVm.changeMode(mode)
+                                : null,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   _sectionLabel(Tx.sessionSettingsCostTokens.tr),
                   const SizedBox(height: 8),
                   _buildCostSection(usage),

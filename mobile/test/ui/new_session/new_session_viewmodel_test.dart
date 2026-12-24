@@ -286,6 +286,17 @@ void main() {
       expect(identical(result, skipPerms), isTrue);
     });
 
+    test('uses the Codex runtime permission default before local fallback', () {
+      expect(
+        NewSessionViewModel.resolveSelectedMode(
+          runtimeId: 'codex',
+          options: [buildMode('full-access'), buildMode('read-only')],
+          runtimeDefaultModeId: 'read-only',
+        )?.id,
+        'read-only',
+      );
+    });
+
     test('falls back to Full Access for Codex when there is no memory', () {
       final fullAccess = buildMode('full-access');
       final result = NewSessionViewModel.resolveSelectedMode(

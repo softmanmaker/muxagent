@@ -529,6 +529,9 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && runtimeId.value == 'codex') {
+      unawaited(_refreshSessionConfigInBackground());
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -596,8 +599,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     if (previous != ConnState.connected) {
       _syncSessionSnapshotFromRepository();
       await _maybeRunQueuedReconnectFallback();
-      if (codexOptions.isNotEmpty || optionsFailed.value) {
-        unawaited(refreshModelOptions());
+      if (runtimeId.value == 'codex') {
+        unawaited(_refreshSessionConfigInBackground());
       }
       _maybeSendInitialPrompt();
     }
@@ -981,6 +984,10 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         currentTransportState != ConnState.connected ||
         _sessionLoadFuture != null) {
       return;
+    }
+    if (runtimeId.value == 'codex') {
+      await refreshModelOptions();
+      if (!optionsFailed.value) return;
     }
     try {
       await _eventRepo.refreshSessionConfig(
@@ -1518,13 +1525,16 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         }
 
       case EventType.modeChanged:
+      case EventType.modelChanged:
         if (updateVisibleCollections) {
           _syncSessionSnapshotFromRepository();
-        }
-
-      case EventType.modelChanged:
-        if (event.configChange != null && updateVisibleCollections) {
-          _syncSessionSnapshotFromRepository();
+          if (runtimeId.value == 'codex') {
+            _configDebounce?.cancel();
+            _configDebounce = Timer(
+              const Duration(milliseconds: 120),
+              () => unawaited(refreshModelOptions()),
+            );
+          }
         }
 
       case null:
@@ -1573,13 +1583,19 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final codexOptions = <String, AcpSessionConfigOptionDto>{}.obs;
   final optionsBusy = false.obs;
   final optionsFailed = false.obs;
+  Timer? _configDebounce;
+  bool _refreshAgain = false;
 
   Future<void> refreshModelOptions({
     bool force = false,
     String? key,
     String? value,
   }) async {
-    if (runtimeId.value != 'codex' || optionsBusy.value) return;
+    if (isClosed || runtimeId.value != 'codex') return;
+    if (optionsBusy.value) {
+      if (key == null) _refreshAgain = true;
+      return;
+    }
     optionsBusy.value = true;
     optionsFailed.value = false;
     try {
@@ -1592,6 +1608,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
           value: value,
         );
       }
+      final baseline = _eventRepo.sessionConfigRevisionFor(sessionId);
       final options = await _wsRepo.modelOptions(
         machineId: machineId,
         sessionId: sessionId,
@@ -1602,17 +1619,31 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         runtimeId: runtimeId.value,
         configOptions: options,
       );
-      if (snapshot.modelConfigId != null) {
-        availableModels.value = snapshot.availableModels;
-        currentModel.value = snapshot.currentModel ?? '';
-        modelConfigId.value = snapshot.modelConfigId!;
+      if (snapshot.modelConfigId == null && snapshot.modeConfigId == null) {
+        throw const FormatException('Missing Codex settings');
       }
+      final session = _eventRepo.sessionById(sessionId);
+      if (session != null &&
+          !await _eventRepo.applySessionConfigSnapshotIfUnchanged(
+            sessionId,
+            baselineRevision: baseline,
+            snapshot: snapshot,
+            updatedAt: session.updatedAt,
+          )) {
+        _refreshAgain = true;
+        return;
+      }
+      if (isClosed) return;
+      _applyRepositoryConfigSnapshot(snapshot);
       codexOptions.assignAll({for (final o in options) o.id: o});
     } catch (_) {
       optionsFailed.value = true;
-      codexOptions.clear();
     } finally {
       optionsBusy.value = false;
+      if (_refreshAgain && !isClosed) {
+        _refreshAgain = false;
+        unawaited(refreshModelOptions());
+      }
     }
   }
 
@@ -2315,6 +2346,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   @override
   void onClose() {
     _recoveryEpoch++;
+    _configDebounce?.cancel();
     _cacheWriteDebounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _eventRepo.markNotViewing(sessionId);

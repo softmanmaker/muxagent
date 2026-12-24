@@ -98,6 +98,8 @@ func TestNativeCodexStdio(t *testing.T) {
 	o, err := c.ModelOptions(ctx, r.SessionID, true)
 	require.NoError(t, err)
 	require.NotEmpty(t, o[1].Options.Flatten())
+	_, err = c.transport.Call(ctx, "thread/settings/update", codexSettings{mode: "read-only"}.updateParams(r.SessionID, "mode"))
+	require.NoError(t, err)
 	require.NoError(t, c.SetConfigOption(ctx, r.SessionID, "fast", "off"))
 	_, err = c.ListSessions(ctx, home)
 	require.NoError(t, err)

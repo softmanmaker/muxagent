@@ -180,11 +180,28 @@ func (m *Manager) RuntimeList() []RuntimeInfo {
 	return out
 }
 
-func (m *Manager) NewSession(
+func (m *Manager) CodexModels(ctx context.Context) ([]acpprotocol.SessionConfigOption, error) {
+	client, _, err := m.ensureRuntime(ctx, string(config.RuntimeCodex), "")
+	if err != nil {
+		return nil, err
+	}
+	native, ok := client.(*acp.Codex)
+	if !ok {
+		return nil, errors.New("native Codex unavailable")
+	}
+	return native.ModelCatalog(ctx)
+}
+
+func (m *Manager) NewSession(ctx context.Context, runtimeID, cwd, permissionMode string) (string, string, acpprotocol.NewSessionResponse, error) {
+	return m.NewConfiguredSession(ctx, runtimeID, cwd, permissionMode, nil)
+}
+
+func (m *Manager) NewConfiguredSession(
 	ctx context.Context,
 	runtimeID string,
 	cwd string,
 	permissionMode string,
+	prefs *appwire.CodexPreferences,
 ) (string, string, acpprotocol.NewSessionResponse, error) {
 	if strings.TrimSpace(runtimeID) == "" {
 		return "", "", acpprotocol.NewSessionResponse{}, fmt.Errorf("missing runtime")
@@ -193,7 +210,17 @@ func (m *Manager) NewSession(
 	if err != nil {
 		return "", "", acpprotocol.NewSessionResponse{}, err
 	}
-	resp, err := client.NewSession(ctx, cwd, permissionMode)
+	create := func(client runtime.Client) (acpprotocol.NewSessionResponse, error) {
+		if prefs == nil {
+			return client.NewSession(ctx, cwd, permissionMode)
+		}
+		native, ok := client.(*acp.Codex)
+		if !ok {
+			return acpprotocol.NewSessionResponse{}, errors.New("native Codex unavailable")
+		}
+		return native.NewConfiguredSession(ctx, cwd, permissionMode, prefs)
+	}
+	resp, err := create(client)
 	if err != nil {
 		if shouldRetryRuntimeCall(client, err) {
 			m.retireRuntimeClient(rid, client)
@@ -205,7 +232,7 @@ func (m *Manager) NewSession(
 					retryErr,
 				)
 			}
-			resp, err = retryClient.NewSession(ctx, cwd, permissionMode)
+			resp, err = create(retryClient)
 			if err != nil && shouldRetryRuntimeCall(retryClient, err) {
 				m.retireRuntimeClient(rid, retryClient)
 			}

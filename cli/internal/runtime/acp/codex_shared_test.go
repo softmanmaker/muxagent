@@ -12,6 +12,69 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCodexSharedSettings(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	defer remote.Close()
+	remote.SetDeadline(time.Now().Add(4 * time.Second))
+	c := NewCodex(Config{RuntimeID: "codex"}, nil)
+	c.catalog.list = func(context.Context, string) (json.RawMessage, error) {
+		return json.RawMessage(`{"data":[{"model":"future","supportedReasoningEfforts":[{"reasoningEffort":"high"},{"reasoningEffort":"low"}],"defaultReasoningEffort":"low","serviceTiers":[{"id":"priority"}]}]}`), nil
+	}
+	catalog, err := c.ModelCatalog(ctx)
+	require.NoError(t, err)
+	meta := catalog[0].Options.Flatten()[0].Meta
+	require.Equal(t, true, meta["fast"])
+	require.Equal(t, []string{"high", "low"}, meta["efforts"])
+	require.Empty(t, c.sessions)
+	done := make(chan error, 1)
+	go func() { done <- c.StartShared(ctx, local) }()
+	dec, enc := json.NewDecoder(remote), json.NewEncoder(remote)
+	var req Request
+	reply := func(result object) { require.NoError(t, enc.Encode(object{"id": req.ID, "result": result})) }
+	require.NoError(t, dec.Decode(&req))
+	reply(object{})
+	require.NoError(t, <-done)
+	defer c.Stop()
+	cwd := t.TempDir()
+	go func() {
+		_, err := c.NewConfiguredSession(ctx, cwd, "auto", &appwire.CodexPreferences{Model: "future", Effort: "high", Fast: true})
+		done <- err
+	}()
+	require.NoError(t, dec.Decode(&req))
+	require.Equal(t, "thread/start", req.Method)
+	var params object
+	require.NoError(t, json.Unmarshal(req.Params, &params))
+	require.Equal(t, "future", params["model"])
+	require.Equal(t, "priority", params["serviceTier"])
+	require.Equal(t, "high", params["config"].(object)["model_reasoning_effort"])
+	require.Equal(t, "workspace-write", params["sandbox"])
+	reply(object{"thread": object{"id": "t"}})
+	require.NoError(t, <-done)
+	require.NoError(t, enc.Encode(object{"method": "thread/settings/updated", "params": object{"threadId": "t", "threadSettings": object{
+		"model": "future", "effort": "low", "serviceTier": nil, "sandboxPolicy": object{"type": "readOnly"}, "approvalPolicy": "on-request"}}}))
+	for i := 0; i < 2; i++ {
+		select {
+		case <-c.Events():
+		case <-ctx.Done():
+			t.Fatal("settings event missing")
+		}
+	}
+	opts, err := c.CurrentOptions("t")
+	require.NoError(t, err)
+	require.Equal(t, "read-only", opts[0].CurrentValue)
+	require.Equal(t, "low", opts[2].CurrentValue)
+	require.Equal(t, "off", opts[3].CurrentValue)
+	go func() { done <- c.SetConfigOption(ctx, "t", "fast", "on") }()
+	require.NoError(t, dec.Decode(&req))
+	require.Equal(t, "thread/settings/update", req.Method)
+	require.JSONEq(t, `{"threadId":"t","serviceTier":"priority"}`, string(req.Params))
+	reply(object{})
+	require.NoError(t, <-done)
+}
+
 func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 	testhome.Set(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

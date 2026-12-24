@@ -168,6 +168,55 @@ class NewSessionViewModel extends GetxController {
   final availableModes = <ModeOption>[].obs;
   final selectedMode = Rxn<ModeOption>();
   final useWorktree = false.obs;
+  final models = <AcpSessionConfigSelectOptionDto>[].obs;
+  final model = Rxn<AcpSessionConfigSelectOptionDto>();
+  final effort = ''.obs;
+  final fast = false.obs;
+  final loadingModels = false.obs;
+  final modelError = false.obs;
+  int _catalogToken = 0;
+
+  List<String> get efforts =>
+      (model.value?.meta?['efforts'] as List?)?.whereType<String>().toList() ??
+      const [];
+  bool get supportsFast => model.value?.meta?['fast'] == true;
+
+  void selectModel(AcpSessionConfigSelectOptionDto? item) {
+    model.value = item;
+    final fallback = item?.meta?['defaultEffort'];
+    effort.value = efforts.contains(fallback) ? fallback as String : '';
+    if (!supportsFast) fast.value = false;
+  }
+
+  Future<void> loadModels() async {
+    final token = ++_catalogToken;
+    final machine = selectedMachine.value;
+    models.clear();
+    selectModel(null);
+    loadingModels.value = false;
+    modelError.value = false;
+    if (machine == null || selectedRuntime.value?.id != 'codex') return;
+    loadingModels.value = true;
+    try {
+      final options = await _wsRepo.codexModels(machine.machineId);
+      if (isClosed || token != _catalogToken) return;
+      models.assignAll(options);
+      modelError.value = options.isEmpty;
+    } catch (_) {
+      if (!isClosed && token == _catalogToken) modelError.value = true;
+    } finally {
+      if (!isClosed && token == _catalogToken) loadingModels.value = false;
+    }
+  }
+
+  Map<String, dynamic>? get codexPreferences =>
+      selectedRuntime.value?.id != 'codex' || model.value == null
+      ? null
+      : {
+          'model': model.value!.value,
+          if (effort.value.isNotEmpty) 'effort': effort.value,
+          'fast': supportsFast && fast.value,
+        };
 
   final hasSttConfig = false.obs;
   final isVoiceRecording = false.obs;
@@ -203,7 +252,10 @@ class NewSessionViewModel extends GetxController {
       _loadRecentCwds();
       _loadRuntimes(machine);
     });
-    ever(selectedRuntime, _syncModesForRuntime);
+    ever(selectedRuntime, (runtime) {
+      _syncModesForRuntime(runtime);
+      unawaited(loadModels());
+    });
 
     _subscribeToMachineCatalog();
     _subscribeToSessionPresence();
@@ -324,6 +376,10 @@ class NewSessionViewModel extends GetxController {
 
   Future<void> _loadRuntimes(PairedMachine? machine) async {
     final token = ++_runtimeLoadToken;
+    ++_catalogToken;
+    models.clear();
+    selectModel(null);
+    loadingModels.value = false;
     if (machine == null) {
       availableRuntimes.clear();
       selectedRuntime.value = null;
@@ -361,11 +417,13 @@ class NewSessionViewModel extends GetxController {
         ..clear()
         ..addAll(rememberedModeIds);
       availableRuntimes.value = options;
+      final previous = selectedRuntime.value;
       selectedRuntime.value = resolveSelectedRuntime(
         options: options,
         current: selectedRuntime.value,
         rememberedRuntimeId: rememberedRuntimeId,
       );
+      if (previous == selectedRuntime.value) unawaited(loadModels());
     } catch (e) {
       if (token != _runtimeLoadToken) return;
       availableRuntimes.clear();
@@ -569,7 +627,9 @@ class NewSessionViewModel extends GetxController {
       if (cwd.isEmpty) {
         throw Exception(Tx.newWorkingDirectoryRequired.tr);
       }
-      if (!cwd.startsWith('/') && !cwd.startsWith('~')) {
+      if (!cwd.startsWith('/') &&
+          !cwd.startsWith('~') &&
+          !RegExp(r'^[A-Za-z]:[\\/]').hasMatch(cwd)) {
         throw Exception(Tx.newWorkingDirectoryAbsolute.tr);
       }
       // Runtime is auto-selected during load when at least one option exists.
@@ -684,6 +744,7 @@ class NewSessionViewModel extends GetxController {
           runtime: runtime,
           useWorktree: useWorktree,
           permissionMode: permissionMode,
+          codex: runtime == 'codex' ? codexPreferences : null,
         )
         .timeout(
           _createSessionTimeout,
@@ -799,7 +860,9 @@ class NewSessionViewModel extends GetxController {
       case 'claude-code':
         return 'bypassPermissions';
       case 'codex':
-        return 'full-access';
+        return runtimeDefaultModeId?.isNotEmpty == true
+            ? runtimeDefaultModeId!
+            : 'full-access';
       case 'copilot':
         return _copilotModeAgentId;
       case 'gemini':

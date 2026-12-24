@@ -117,6 +117,32 @@ class _Transcribe extends Fake implements TranscribeAudioUseCase {}
 
 class _Sessions extends Fake implements WsSessionRepository {
   int loads = 0;
+  @override
+  Future<List<AcpSessionConfigOptionDto>> modelOptions({
+    required String machineId,
+    required String sessionId,
+    required bool force,
+  }) async {
+    return [
+      for (final item in {
+        'mode': 'auto',
+        'model': 'future',
+        'reasoning_effort': 'high',
+        'fast': 'on',
+      }.entries)
+        AcpSessionConfigOptionDto.fromJson({
+          'id': item.key,
+          'category': item.key,
+          'type': 'select',
+          'name': item.key,
+          'currentValue': item.value,
+          'options': [
+            {'name': item.value, 'value': item.value},
+          ],
+        }),
+    ];
+  }
+
   final state = ConnState.connected.obs;
   final reply = Completer<AppSessionLoadResponseDto>();
 
@@ -271,6 +297,14 @@ void main() {
       expect(vm.messages.map((m) => m.id), ['user', 'agent']);
     },
   );
+
+  test('refresh applies permission, model, effort and Fast together', () async {
+    await vm.refreshModelOptions();
+    expect(vm.currentMode.value?.id, 'auto');
+    expect(vm.currentModel.value, 'future');
+    expect(vm.codexOptions['reasoning_effort']?.currentValue, 'high');
+    expect(vm.codexOptions['fast']?.currentValue, 'on');
+  });
 
   test('scoped history covers only earlier deltas in the same epoch', () async {
     vm.subscribeEvents();

@@ -58,7 +58,9 @@ type bridge struct {
 	approvals map[string][]byte
 	ready     chan struct{}
 	initID    string
+	opening   map[string]bool
 	steers    map[string]steerInput
+	settings  map[string][]byte
 }
 
 type frame struct {
@@ -120,6 +122,12 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	if p == nil && f.Method == "turn/steer" && f.ID != nil {
 		b.rememberSteer(string(f.ID), line)
 	}
+	if p == nil && f.ID != nil && (f.Method == "thread/start" || f.Method == "thread/resume") {
+		if b.opening == nil {
+			b.opening = map[string]bool{}
+		}
+		b.opening[string(f.ID)] = true
+	}
 	valid := p == nil || b.peer == p
 	response := f.Method == "" && f.ID != nil
 	if response && valid {
@@ -152,7 +160,7 @@ func (b *bridge) upstream(p *peer, line []byte) error {
 	}
 	if !response && p != nil {
 		switch f.Method {
-		case "thread/archive", "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt", "turn/steer":
+		case "thread/settings/update", "thread/archive", "thread/read", "thread/list", "thread/loaded/list", "thread/turns/list", "thread/start", "thread/resume", "model/list", "turn/start", "turn/interrupt", "turn/steer":
 		default:
 			return errors.New("unexpected shared RPC")
 		}
@@ -177,6 +185,10 @@ func (b *bridge) downstream(line []byte) error {
 	b.mu.Lock()
 	if f.Method == "" && f.ID != nil {
 		b.acknowledgeSteer(string(f.ID), line)
+		if b.opening[string(f.ID)] {
+			delete(b.opening, string(f.ID))
+			b.opened(line)
+		}
 		// Some desktop clients omit the optional initialized notification.
 		// Match the actual server success, never an unrelated RPC or error.
 		if b.initID == string(f.ID) {
@@ -211,6 +223,10 @@ func (b *bridge) downstream(line []byte) error {
 			if json.Unmarshal(line, &resolved) == nil {
 				delete(b.approvals, string(resolved.Params.RequestID))
 			}
+		case "thread/settings/updated":
+			b.rememberSettings(f.Params.ThreadID, line)
+		case "thread/archived", "thread/closed":
+			delete(b.settings, f.Params.ThreadID)
 		case "turn/started":
 			b.active[f.Params.ThreadID] = line
 		case "turn/completed":
@@ -241,6 +257,9 @@ func (b *bridge) attach(conn net.Conn) {
 		return
 	}
 	b.peer = p
+	for _, line := range b.settings {
+		b.send(line)
+	}
 	for _, line := range b.active {
 		b.send(line)
 	}

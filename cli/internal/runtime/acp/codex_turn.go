@@ -269,6 +269,10 @@ func (c *Codex) Cancel(ctx context.Context, id string) error {
 }
 
 func (c *Codex) notification(n *Notification) {
+	if n.Method == "thread/settings/updated" && c.shared {
+		c.settingsUpdated(n.Params)
+		return
+	}
 	var e struct {
 		ThreadID, TurnID, ItemID, Delta string
 		RequestID                       any
