@@ -15,6 +15,7 @@ import '../../i18n/tx.dart';
 import 'chat_viewmodel.dart';
 import 'notification_focus.dart';
 import 'widgets/chat_input_bar.dart';
+import 'widgets/chat_timeline.dart';
 import 'widgets/chat_message_bubble.dart';
 import 'widgets/download_dialog.dart';
 import 'widgets/codex_interaction_card.dart';
@@ -126,6 +127,7 @@ class ChatScreen extends GetView<ChatViewModel> {
                     final isRunning =
                         controller.sessionStatus.value == SessionStatus.running;
                     final messageWidgets = <Widget>[];
+                    final turns = <ChatTurn>[];
                     String? lastUserMessageId;
 
                     // Pre-compute which runs have a diff summary so we can
@@ -182,6 +184,28 @@ class ChatScreen extends GetView<ChatViewModel> {
 
                       if (msg.role == MessageRole.user) {
                         lastUserMessageId = msg.id;
+                        turns.add(
+                          ChatTurn(messageWidgets.length, () {
+                            final prompt = msg.parts
+                                .where((p) => p.type == PartType.text)
+                                .map((part) {
+                                  final replies = questionReplies(part.text);
+                                  return replies.isEmpty
+                                      ? part.text ?? ''
+                                      : replies
+                                            .map((r) => r['answer'])
+                                            .join('\n');
+                                })
+                                .join('\n')
+                                .trim();
+                            if (prompt.isNotEmpty) return prompt;
+                            return msg.parts
+                                    .map((p) => p.media?.name)
+                                    .whereType<String>()
+                                    .firstOrNull ??
+                                '📎';
+                          }),
+                        );
                       }
 
                       final wasLinked = renderedApprovalIds.contains(
@@ -276,26 +300,19 @@ class ChatScreen extends GetView<ChatViewModel> {
                     }
                     final itemCount = messageWidgets.length;
                     if (targetRow != null) {
-                      focus!.reveal(
-                        controller.scrollController,
-                        itemCount - 1 - targetRow,
-                      );
+                      focus!.reveal(controller.scrollController, targetRow);
                     }
 
                     if (itemCount == 0) {
                       return const SizedBox.expand();
                     }
 
-                    return ListView.builder(
+                    return ChatTimeline(
                       controller: controller.scrollController,
-                      reverse: true,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: itemCount,
-                      itemBuilder: (context, index) {
-                        final forwardIndex = itemCount - 1 - index;
-                        final child = messageWidgets[forwardIndex];
-                        return focus?.track(index, child) ?? child;
-                      },
+                      onMetricsChanged: controller.syncScrollState,
+                      turns: turns,
+                      rows: messageWidgets,
+                      focus: focus,
                     );
                   }),
                   Positioned(
@@ -512,6 +529,8 @@ class ChatScreen extends GetView<ChatViewModel> {
               Obx(
                 () => IconButton(
                   tooltip: Tx.chatRefresh.tr,
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 4),
                   onPressed: controller.canRefreshHistory
                       ? () => controller.refreshHistory()
                       : null,

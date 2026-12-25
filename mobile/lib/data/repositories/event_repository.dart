@@ -610,6 +610,10 @@ class EventRepository {
 
   final _removedMachines = <String>{};
 
+  bool isRemoved(String machine, String session) =>
+      _removedMachines.contains(machine) ||
+      _removedSessions.contains((machine, session));
+
   bool machineBusy(String id) => sessions.values.any(
     (s) =>
         s.machineId == id &&
@@ -662,9 +666,12 @@ class EventRepository {
   Future<void> _removeLocal(String machine, String id) async {
     _removedSessions.add((machine, id));
     _deletionRevision++;
-    if (sessions[id]?.machineId != machine) return;
+    if (sessions[id]?.machineId != machine) {
+      await SessionDatabase.writeDraft(machine, id, '');
+      return;
+    }
     await _chatCacheRepo?.deleteSession(id);
-    await SessionDatabase.deleteSession(id);
+    await SessionDatabase.deleteSession(id, machineId: machine);
     sessions.remove(id);
     _liveUsage.remove(id);
     _transcriptSeqBySession.remove(id);

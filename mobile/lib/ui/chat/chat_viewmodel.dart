@@ -36,7 +36,9 @@ import '../../domain/usage_info.dart';
 import '../../i18n/tx.dart';
 import '../../usecases/transcribe_audio.dart';
 import '../../utils/app_toast.dart';
+import 'chat_draft.dart';
 import 'chat_state.dart';
+import 'widgets/chat_timeline.dart';
 import '../../data/services/push/notification_inbox.dart';
 import 'notification_focus.dart';
 import 'widgets/mention_text_controller.dart';
@@ -310,7 +312,13 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
   final pendingPreviews = <Uint8List>[].obs;
   final pendingMimeTypes = <String>[].obs;
   final inputController = MentionTextEditingController();
-  final scrollController = ScrollController();
+  late final _draft = ChatDraft(
+    inputController,
+    machineId,
+    sessionId,
+    () => _eventRepo.isRemoved(machineId, sessionId),
+  );
+  final scrollController = TimelineController();
   final notificationFocus = Rxn<NotificationFocus>();
   Timer? _focusTimeout;
 
@@ -418,8 +426,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
 
   AudioRecorder? _voiceRecorder;
   final hasSttConfig = false.obs;
-  bool _userIsScrolling = false;
-  bool _isAnimatingToBottom = false;
+
   final queuedPrompts = <Message>[].obs;
   late final _localPrompts = LocalPromptQueue(queuedPrompts);
   final isPromptPending = false.obs;
@@ -505,6 +512,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _lastTransportState = currentTransportState;
 
     scrollController.addListener(_onScrollChanged);
+    unawaited(_draft.attach());
     inputController.addListener(_detectMention);
     _checkSttConfig();
 
@@ -520,7 +528,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       restoreUnavailableMessage.value = '';
       uiMode.value = ChatUiMode.normal;
       isLoading.value = false;
-      _scheduleScrollStateSync();
       _maybeSendInitialPrompt();
     } else {
       unawaited(_openExistingSession());
@@ -628,7 +635,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         needsRepair: initialNeedsRepair,
       );
       isLoading.value = false;
-      _scheduleScrollStateSync();
     }
 
     _syncSessionSnapshotFromRepository();
@@ -646,7 +652,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       unawaited(_refreshSessionConfigInBackground());
       restoreUnavailableMessage.value = '';
       uiMode.value = ChatUiMode.normal;
-      _scrollToBottom();
       _maybeSendInitialPrompt();
       return;
     }
@@ -1251,7 +1256,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         }
         _syncSessionSnapshotFromRepository();
         _syncVisibleStateFromChatState();
-        _scheduleScrollStateSync();
       }
     }
   }
@@ -1264,8 +1268,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     approvals.clear();
     planEntries.clear();
     showScrollToBottomButton.value = false;
-    _userIsScrolling = false;
-    _isAnimatingToBottom = false;
   }
 
   bool get _hasVisibleTranscript =>
@@ -1542,15 +1544,16 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  bool get _isAtBottom {
-    if (!scrollController.hasClients) return true;
-    return scrollController.position.pixels <= 100;
+  void _onScrollChanged() {
+    if (showModeDropdown.value) showModeDropdown.value = false;
+    syncScrollState();
   }
 
-  void _onScrollChanged() {
-    if (_isAnimatingToBottom) return;
-    if (showModeDropdown.value) showModeDropdown.value = false;
-    _syncScrollState();
+  void syncScrollState() {
+    if (scrollController.hasClients) {
+      showScrollToBottomButton.value =
+          scrollController.position.extentAfter > 0.5;
+    }
   }
 
   void toggleModeDropdown() {
@@ -1677,69 +1680,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     }
   }
 
-  void _scrollToBottom() {
-    _scrollToBottomInternal(animated: false, force: false);
-  }
-
-  void _setFollowBottom(bool userIsScrolling) {
-    _userIsScrolling = userIsScrolling;
-    showScrollToBottomButton.value = userIsScrolling;
-  }
-
-  void _syncScrollState() {
-    if (!scrollController.hasClients) return;
-    _setFollowBottom(!_isAtBottom);
-  }
-
-  void _scheduleScrollStateSync() {
-    void sync() {
-      if (_isAnimatingToBottom || !scrollController.hasClients) return;
-      _syncScrollState();
-    }
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => sync());
-    Future.delayed(const Duration(milliseconds: 80), sync);
-  }
-
-  void _scrollToBottomInternal({required bool animated, required bool force}) {
-    if (!force && (notificationFocus.value != null || _userIsScrolling)) {
-      _scheduleScrollStateSync();
-      return;
-    }
-
-    _setFollowBottom(false);
-
-    if (!scrollController.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!scrollController.hasClients) return;
-        if (scrollController.position.pixels > 0.5) scrollController.jumpTo(0);
-        _syncScrollState();
-      });
-      return;
-    }
-
-    if (scrollController.position.pixels <= 0.5) return;
-
-    if (animated) {
-      _isAnimatingToBottom = true;
-      scrollController
-          .animateTo(
-            0,
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-          )
-          .whenComplete(() {
-            _isAnimatingToBottom = false;
-            _syncScrollState();
-          });
-    } else {
-      scrollController.jumpTo(0);
-    }
-  }
-
-  void animateToBottom() {
-    _scrollToBottomInternal(animated: true, force: true);
-  }
+  void animateToBottom() => scrollController.scrollToTail();
 
   bool _messageRefreshPending = false;
 
@@ -1750,16 +1691,12 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       _messageRefreshPending = false;
       if (isClosed || _isRebuilding) return;
       messages.value = chatState.orderedMessages;
-      _scrollToBottom();
-      _scheduleScrollStateSync();
       _scheduleSnapshotWrite();
     });
   }
 
   void _refreshApprovals() {
     approvals.value = Map.from(chatState.approvals);
-    _scrollToBottom();
-    _scheduleScrollStateSync();
     _scheduleSnapshotWrite();
   }
 
@@ -1767,8 +1704,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     messages.value = chatState.orderedMessages;
     approvals.value = Map.from(chatState.approvals);
     planEntries.value = List<PlanEntry>.from(chatState.planEntries);
-    _scrollToBottom();
-    _scheduleScrollStateSync();
   }
 
   void _scheduleSnapshotWrite() {
@@ -2168,7 +2103,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         sessionStatus.value == SessionStatus.running ||
         sessionStatus.value == SessionStatus.waitingApproval;
     final interrupt = Get.find<PromptDeliveryPreference>().interrupt.value;
-    inputController.clear();
+    final finishDraft = _draft.beginSend(text);
 
     // Snapshot pending images and clear state
     final imagesToSend = List<XFile>.from(pendingImages);
@@ -2209,8 +2144,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     _localPrompts.submit(chatState, userMsg, busy: busy, interrupt: interrupt);
     if (_localPrompts.activeId == userMsg.id) {
       _refreshMessages();
-      _setFollowBottom(false);
-      _scrollToBottom();
     }
     isPromptPending.value = true;
 
@@ -2240,6 +2173,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         content: content,
         interrupt: interrupt,
       );
+      finishDraft(true);
       if (busy && !isClosed) {
         isPromptPending.value = false;
         AppToast.show(interrupt ? Tx.chatInterrupt.tr : Tx.chatQueue.tr);
@@ -2247,6 +2181,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       unawaited(_reconcileSessionTruthAfterAck());
     } catch (e) {
       debugPrint('Prompt rejected: $e');
+      finishDraft(false);
+      if (isClosed) return;
       if (!isClosed) AppToast.show(Tx.chatSendFailed.tr);
       isPromptPending.value = false;
       _localPrompts.reject(chatState, userMsg.id);
@@ -2255,10 +2191,6 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       pendingFiles.assignAll(files);
       pendingPreviews.assignAll(previewsToSend);
       pendingMimeTypes.assignAll(mimeTypesToSend);
-      inputController.text = text;
-      inputController.selection = TextSelection.collapsed(
-        offset: inputController.text.length,
-      );
     }
   }
 
@@ -2359,6 +2291,7 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     notificationFocus.value?.dispose();
     scrollController.dispose();
     inputController.removeListener(_detectMention);
+    _draft.dispose();
     inputController.dispose();
     _voiceRecorder?.dispose();
     super.onClose();

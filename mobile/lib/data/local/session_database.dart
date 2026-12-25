@@ -20,7 +20,8 @@ class RecentCwd {
 
 class SessionDatabase {
   static const String databaseFileName = 'muxagent.db';
-  static const int schemaVersion = 4;
+  static const int schemaVersion = 5;
+  static const _drafts = 'session_drafts';
   static const String sessionsTable = 'sessions';
   static const String sessionChatCacheTable = 'session_chat_cache';
 
@@ -45,6 +46,7 @@ class SessionDatabase {
   static Future<void> _onCreate(Database db, int version) async {
     await _createSessionsTable(db);
     await _createSessionChatCacheTable(db);
+    await _createDrafts(db);
   }
 
   static Future<void> _onUpgrade(
@@ -67,6 +69,62 @@ class SessionDatabase {
         ADD COLUMN config_snapshot_json TEXT
       ''');
     }
+    if (oldVersion < 5) await _createDrafts(db);
+  }
+
+  // Session metadata is periodically replaced, even while composing.
+  static Future<void> _createDrafts(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS $_drafts (
+      machine_id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      PRIMARY KEY(machine_id, session_id)
+    )
+  ''');
+
+  static Future<String> readDraft(String machine, String session) async {
+    final db = await database;
+    final rows = await db.query(
+      _drafts,
+      columns: ['body'],
+      where: 'machine_id = ? AND session_id = ?',
+      whereArgs: [machine, session],
+    );
+    return rows.isEmpty ? '' : rows.single['body'] as String;
+  }
+
+  static Future<void> writeDraft(
+    String machine,
+    String session,
+    String text,
+  ) async {
+    final db = await database;
+    if (text.isEmpty) {
+      await db.delete(
+        _drafts,
+        where: 'machine_id = ? AND session_id = ?',
+        whereArgs: [machine, session],
+      );
+      return;
+    }
+    await db.insert(_drafts, {
+      'machine_id': machine,
+      'session_id': session,
+      'body': text,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<void> confirmDraft(
+    String machine,
+    String session,
+    String sent,
+  ) async {
+    final db = await database;
+    await db.delete(
+      _drafts,
+      where: 'machine_id = ? AND session_id = ? AND body = ?',
+      whereArgs: [machine, session, sent],
+    );
   }
 
   static Future<void> _createSessionsTable(Database db) async {
@@ -165,15 +223,24 @@ class SessionDatabase {
   static Future<void> deleteMachine(String machineId) async {
     final db = await database;
     await db.transaction((tx) async {
-      for (final table in [sessionChatCacheTable, sessionsTable]) {
+      for (final table in [_drafts, sessionChatCacheTable, sessionsTable]) {
         await tx.delete(table, where: 'machine_id = ?', whereArgs: [machineId]);
       }
     });
   }
 
-  static Future<void> deleteSession(String id) async {
+  static Future<void> deleteSession(String id, {String? machineId}) async {
     final db = await database;
-    await db.delete(sessionsTable, where: 'id = ?', whereArgs: [id]);
+    await db.transaction((tx) async {
+      await tx.delete(
+        _drafts,
+        where: machineId == null
+            ? 'session_id = ?'
+            : 'session_id = ? AND machine_id = ?',
+        whereArgs: [id, if (machineId != null) machineId],
+      );
+      await tx.delete(sessionsTable, where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   static Future<List<RecentCwd>> recentCwds({String? machineId}) async {

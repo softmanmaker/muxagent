@@ -70,16 +70,16 @@ class NotificationFocus {
   }
 
   Future<void> _seek(ScrollController scroll) async {
-    // Lazy reversed lists may not have built the target yet. Bracket it
+    // Lazy lists may not have built the target yet. Bracket it
     // using mounted row indices, then align the actual bubble or card.
-    double low = 0;
+    double? low;
     double? high;
     try {
       for (int attempt = 0; attempt < 40; attempt++) {
         await WidgetsBinding.instance.endOfFrame;
         if (_disposed || !scroll.hasClients) return;
         final context = _highlight.currentContext;
-        if (context != null) {
+        if (context != null && context.mounted) {
           await Scrollable.ensureVisible(context, alignment: 0.35);
           if (!_disposed) {
             _located = true;
@@ -99,8 +99,11 @@ class NotificationFocus {
         } else {
           continue;
         }
-        final next = (low + (high ?? pos.maxScrollExtent)) / 2;
-        scroll.jumpTo(next.clamp(0.0, pos.maxScrollExtent).toDouble());
+        final next =
+            ((low ?? pos.minScrollExtent) + (high ?? pos.maxScrollExtent)) / 2;
+        scroll.jumpTo(
+          next.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble(),
+        );
       }
     } finally {
       _searching = false;
