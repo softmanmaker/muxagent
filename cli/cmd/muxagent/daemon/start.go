@@ -163,6 +163,18 @@ func isDaemonHealthy(state config.DaemonState) bool {
 }
 
 func probeDaemonState(state config.DaemonState) error {
+	return probeDaemonDesktop(state, nil)
+}
+
+// DesktopShared checks the daemon's completed handshake without connecting
+// another peer to the desktop's single-client pipe.
+func DesktopShared() bool {
+	state, err := config.LoadState()
+	var desktop string
+	return err == nil && probeDaemonDesktop(state, &desktop) == nil && desktop == "shared"
+}
+
+func probeDaemonDesktop(state config.DaemonState, desktop *string) error {
 	token, err := state.GetToken()
 	if err != nil {
 		return err
@@ -194,12 +206,16 @@ func probeDaemonState(state config.DaemonState) error {
 	var health struct {
 		Status     string `json:"status"`
 		InstanceID string `json:"instance_id"`
+		Desktop    string `json:"codex_desktop"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
 		return fmt.Errorf("decode health: %w", err)
 	}
 	if state.InstanceID != "" && health.InstanceID != "" && health.InstanceID != state.InstanceID {
 		return fmt.Errorf("daemon instance mismatch")
+	}
+	if desktop != nil {
+		*desktop = health.Desktop
 	}
 	return nil
 }

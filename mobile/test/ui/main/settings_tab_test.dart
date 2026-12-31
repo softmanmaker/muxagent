@@ -227,15 +227,17 @@ void main() {
         localizedTestApp(child: const Scaffold(body: SettingsTab())),
       );
       final pref = Get.find<PromptDeliveryPreference>();
-      expect(pref.interrupt.value, isFalse);
-      await tester.tap(find.text('Interrupt and send'));
-      await tester.pump();
-      expect(pref.interrupt.value, isTrue);
+      expect(pref.steer.value, isFalse);
       final prefs = await SharedPreferences.getInstance();
-      expect(PromptDeliveryPreference(prefs).interrupt.value, isTrue);
-      await tester.tap(find.text('Send after this run'));
+      await prefs.setBool('chat.interruptOnSend', true);
+      expect(PromptDeliveryPreference(prefs).steer.value, isTrue);
+      await tester.tap(find.text('Steer'));
       await tester.pump();
-      expect(PromptDeliveryPreference(prefs).interrupt.value, isFalse);
+      expect(pref.steer.value, isTrue);
+      expect(PromptDeliveryPreference(prefs).steer.value, isTrue);
+      await tester.tap(find.text('Queue'));
+      await tester.pump();
+      expect(PromptDeliveryPreference(prefs).steer.value, isFalse);
     });
 
     testWidgets('renders language row in configuration section', (

@@ -685,17 +685,14 @@ void main() {
         ],
       });
 
-      for (final interrupt in [true, false]) {
+      for (final steer in [true, false]) {
         await repo.promptSession(
           machineId: 'machine-1',
           sessionId: 'sid-1',
           content: [PromptContentBlock.text('next')],
-          interrupt: interrupt,
+          steer: steer,
         );
-        expect(
-          relay.lastParams?['delivery'],
-          interrupt ? 'interrupt' : 'queue',
-        );
+        expect(relay.lastParams?['delivery'], steer ? 'steer' : 'queue');
       }
 
       relay.nextPayload = {

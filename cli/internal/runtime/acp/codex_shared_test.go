@@ -8,9 +8,83 @@ import (
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
+	"github.com/LaLanMo/muxagent/cli/internal/domain"
 	"github.com/LaLanMo/muxagent/cli/internal/testsupport/testhome"
 	"github.com/stretchr/testify/require"
 )
+
+func TestIdleHandoffAndDesktopInterruptOfPhoneTurn(t *testing.T) {
+	testhome.Set(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	defer remote.Close()
+	require.NoError(t, remote.SetDeadline(time.Now().Add(4*time.Second)))
+	desktop := NewCodex(Config{RuntimeID: "codex"}, nil)
+	done := make(chan error, 1)
+	go func() { done <- desktop.StartShared(ctx, local) }()
+	dec, enc := json.NewDecoder(remote), json.NewEncoder(remote)
+	reply := func(method string, result object) {
+		var req Request
+		require.NoError(t, dec.Decode(&req))
+		require.Equal(t, method, req.Method)
+		require.NoError(t, enc.Encode(object{"id": req.ID, "result": result}))
+	}
+	reply("thread/loaded/list", object{"data": []string{}})
+	require.NoError(t, <-done)
+	defer desktop.Stop()
+	old := NewCodex(Config{RuntimeID: "codex"}, nil)
+	old.sessions["t"] = codexSettings{mode: "read-only", model: "chosen"}
+	old.opening++
+	require.False(t, old.CanAttach())
+	old.opening--
+	old.turns["t"] = &activeTurn{}
+	require.False(t, old.HandOffToDesktop(desktop))
+	delete(old.turns, "t")
+	require.True(t, old.CanAttach())
+	require.True(t, old.HandOffToDesktop(desktop))
+	require.False(t, old.CanAttach())
+	_, _, err := old.Prompt(ctx, "t", nil)
+	require.ErrorContains(t, err, "transport stopped")
+	require.Equal(t, "chosen", desktop.sessions["t"].model)
+	for _, loaded := range []bool{true, false} {
+		reason := make(chan string, 1)
+		go func() {
+			stop, _, err := desktop.Prompt(ctx, "t", []domain.ContentBlock{{Type: "text", Text: "phone"}})
+			reason <- stop
+			done <- err
+		}()
+		if loaded {
+			reply("thread/loaded/list", object{"data": []string{"other"}, "nextCursor": "page2"})
+			reply("thread/loaded/list", object{"data": []string{"t"}})
+		} else {
+			reply("thread/loaded/list", object{"data": []string{}})
+			reply("thread/resume", object{"thread": object{"id": "t"}})
+		}
+		reply("turn/start", object{"turn": object{"id": "mobile"}})
+		send := func(method string, params object) {
+			params["threadId"] = "t"
+			require.NoError(t, enc.Encode(object{"method": method, "params": params}))
+		}
+		send("turn/started", object{"turn": object{"id": "mobile"}})
+		for _, item := range []object{
+			{"type": "steeringUserMessage", "id": "ack", "content": []object{{"type": "text", "text": "desktop"}}},
+			{"type": "userMessage", "id": "original", "content": []object{{"type": "text", "text": "phone"}}},
+		} {
+			send("item/completed", object{"turnId": "mobile", "item": item})
+		}
+		send("turn/completed", object{"turn": object{"id": "mobile", "status": "interrupted"}})
+		select {
+		case event := <-desktop.Events():
+			require.Equal(t, "desktop", event.MessagePart.App.Delta)
+			require.True(t, event.MessagePart.App.FromDesktop)
+		case <-ctx.Done():
+			t.Fatal("desktop steer was swallowed")
+		}
+		require.NoError(t, <-done)
+		require.Equal(t, "cancelled", <-reason)
+	}
+}
 
 func TestCodexSharedSettings(t *testing.T) {
 	testhome.Set(t, t.TempDir())
@@ -115,6 +189,23 @@ func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 	user := next(appwire.EventMessageDelta).MessagePart.App
 	require.True(t, user.FromDesktop)
 	require.Equal(t, "desktop input", user.Delta)
+	steered := make(chan error, 1)
+	go func() {
+		steered <- c.Steer(ctx, "t", []domain.ContentBlock{{Type: "text", Text: "adjust"}})
+	}()
+	require.NoError(t, dec.Decode(&req))
+	require.Equal(t, "turn/steer", req.Method)
+	var params object
+	require.NoError(t, json.Unmarshal(req.Params, &params))
+	require.Equal(t, "one", params["expectedTurnId"])
+	require.Equal(t, "t", params["threadId"])
+	require.NotEmpty(t, params["clientUserMessageId"])
+	// A server echo preceding the RPC response must not duplicate the phone bubble.
+	send("item/completed", object{"threadId": "t", "turnId": "one", "item": object{
+		"id": "echo-phone", "clientId": params["clientUserMessageId"], "type": "userMessage", "content": params["input"],
+	}})
+	require.NoError(t, enc.Encode(object{"id": req.ID, "result": object{"turnId": "one"}}))
+	require.NoError(t, <-steered)
 	for _, item := range []object{
 		{"type": "steeringUserMessage", "id": "ack"},
 		{"type": "userMessage", "id": "echo", "clientId": "ack"},
@@ -143,6 +234,7 @@ func TestSharedDesktopEventsAndInterrupt(t *testing.T) {
 	require.Equal(t, "cancelled", next(appwire.EventRunFinished).RunFinished.App.StopReason)
 	require.Equal(t, "idle", string(next(appwire.EventSessionStatus).SessionInfo.App.Status))
 	require.NoError(t, <-done)
+	require.ErrorContains(t, c.Steer(ctx, "t", []domain.ContentBlock{{Type: "text", Text: "late"}}), "no active")
 }
 
 func TestArchiveSharedThread(t *testing.T) {

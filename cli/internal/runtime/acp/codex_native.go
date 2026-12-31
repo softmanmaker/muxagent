@@ -23,6 +23,8 @@ type object = map[string]any
 type Codex struct {
 	*Client
 	shared          bool
+	retired         bool
+	opening         int
 	desktopMeta     map[string]threadData
 	desktopSettings map[string]threadSettings
 	catalog         modelCatalog
@@ -166,14 +168,29 @@ func (c *Codex) Shared() bool { return c.shared }
 func (c *Codex) CanAttach() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.shared || len(c.turns) != 0 {
+	return !c.shared && !c.retired && c.opening == 0 && len(c.turns) == 0
+}
+
+// HandOffToDesktop reserves the idle runtime before Stop. A caller that
+// already obtained the old client cannot start a turn after this check.
+func (c *Codex) HandOffToDesktop(desktop *Codex) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.shared || c.retired || c.opening != 0 || len(c.turns) != 0 || !desktop.shared {
 		return false
 	}
-	for _, s := range c.sessions {
-		if !s.needsResume {
-			return false
+	desktop.mu.Lock()
+	defer desktop.mu.Unlock()
+	for id, s := range c.sessions {
+		// A cached subscription belongs to the old server, not to Desktop.
+		s.needsResume = true
+		if settings, ok := desktop.desktopSettings[id]; ok {
+			settings.apply(&s)
+			delete(desktop.desktopSettings, id)
 		}
+		desktop.sessions[id] = s
 	}
+	c.retired = true
 	return true
 }
 
@@ -226,6 +243,14 @@ func preset(mode string) (string, string, string) {
 
 func (c *Codex) open(ctx context.Context, id, cwd, mode, model string, includeTurns bool, prefs *appwire.CodexPreferences) (threadResult, []p.SessionConfigOption, error) {
 	var r threadResult
+	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return r, nil, errors.New("transport stopped: switched to Codex Desktop")
+	}
+	c.opening++
+	c.mu.Unlock()
+	defer func() { c.mu.Lock(); c.opening--; c.mu.Unlock() }()
 	resolved, err := expandAndValidateCWD(cwd)
 	if err != nil {
 		return r, nil, err

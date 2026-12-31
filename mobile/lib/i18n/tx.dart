@@ -238,7 +238,7 @@ class Tx {
   static const desktopRequired = 'chat.desktopRequired';
   static const sendingDuringRun = 'settings.sendingDuringRun';
   static const chatQueue = 'chat.chatQueue';
-  static const chatInterrupt = 'chat.chatInterrupt';
+  static const chatSteer = 'chat.chatSteer';
   static const chatWriterBusy = 'chat.chatWriterBusy';
   static const chatSendFailed = 'chat.chatSendFailed';
   static const chatPickFiles = 'chat.pickFiles';

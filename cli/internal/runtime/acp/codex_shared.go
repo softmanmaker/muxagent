@@ -2,11 +2,40 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 )
+
+func (c *Codex) desktopLoaded(ctx context.Context, id string) (bool, error) {
+	params := object{}
+	for {
+		raw, err := c.transport.Call(ctx, "thread/loaded/list", params)
+		if err != nil {
+			return false, err
+		}
+		var page struct {
+			Data       []string
+			NextCursor string
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return false, err
+		}
+		if slices.Contains(page.Data, id) {
+			return true, nil
+		}
+		if page.NextCursor == "" {
+			return false, nil
+		}
+		if page.NextCursor == params["cursor"] {
+			return false, errors.New("repeated Codex loaded thread cursor")
+		}
+		params["cursor"] = page.NextCursor
+	}
+}
 
 func (c *Codex) desktopStatus(id string, status appwire.SessionStatus) {
 	now := time.Now()

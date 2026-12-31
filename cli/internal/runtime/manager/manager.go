@@ -2091,7 +2091,7 @@ func (m *Manager) attachDesktop(ctx context.Context, rt *managedRuntime) {
 		return
 	}
 	if current != nil {
-		if !current.CanAttach() {
+		if !current.HandOffToDesktop(shared) {
 			shared.Stop()
 			return
 		}
@@ -2120,6 +2120,18 @@ func (m *Manager) DesktopStatus() string {
 		return "shared"
 	}
 	return "not attached"
+}
+
+func (m *Manager) Steer(ctx context.Context, id string, content []domain.ContentBlock) error {
+	client, _, err := m.runtimeForSession(ctx, id)
+	if err != nil {
+		return err
+	}
+	native, ok := client.(*acp.Codex)
+	if !ok {
+		return fmt.Errorf("steering requires native Codex")
+	}
+	return native.Steer(ctx, id, content)
 }
 
 func (m *Manager) AnswerQuestion(ctx context.Context, id, text string) (bool, error) {

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/LaLanMo/muxagent/cli/internal/appwire"
 	"github.com/LaLanMo/muxagent/cli/internal/domain"
+	"github.com/google/uuid"
 )
 
 type nativeItem struct {
@@ -43,6 +45,7 @@ type nativeTurn struct {
 }
 
 type activeTurn struct {
+	userMu        sync.Mutex
 	desktopDone   chan struct{}
 	seenUsers     map[string]bool
 	pendingSteers map[string][]string
@@ -99,7 +102,7 @@ func renderItem(client *Client, id string, it nativeItem, completed, includeText
 	}
 }
 
-func turnParams(s codexSettings, id string, content []domain.ContentBlock) (object, error) {
+func turnInput(content []domain.ContentBlock) ([]object, error) {
 	var input []object
 	for _, b := range content {
 		switch b.Type {
@@ -110,6 +113,14 @@ func turnParams(s codexSettings, id string, content []domain.ContentBlock) (obje
 		default:
 			return nil, fmt.Errorf("unsupported Codex input %q", b.Type)
 		}
+	}
+	return input, nil
+}
+
+func turnParams(s codexSettings, id string, content []domain.ContentBlock) (object, error) {
+	input, err := turnInput(content)
+	if err != nil {
+		return nil, err
 	}
 	_, sandbox, approval := preset(s.mode)
 	params := object{"threadId": id, "input": input, "sandboxPolicy": object{"type": sandbox}, "approvalPolicy": approval, "serviceTierForTurn": s.tier()}
@@ -147,6 +158,10 @@ func (c *Codex) resumeThread(ctx context.Context, params object) (json.RawMessag
 
 func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentBlock) (string, *domain.PromptUsage, error) {
 	c.mu.Lock()
+	if c.retired {
+		c.mu.Unlock()
+		return "", nil, errors.New("transport stopped: switched to Codex Desktop")
+	}
 	s, ok := c.sessions[id]
 	if !ok {
 		c.mu.Unlock()
@@ -166,6 +181,15 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 	c.mu.Unlock()
 	defer func() { c.clearApprovals(id); c.mu.Lock(); delete(c.turns, id); c.mu.Unlock() }()
 	c.clearSessionMsgState(id)
+	if c.shared {
+		// Desktop may have opened or closed the thread since we read history.
+		// Reuse its live subscription instead of acquiring another writer.
+		loaded, err := c.desktopLoaded(ctx, id)
+		if err != nil {
+			return "", nil, err
+		}
+		s.needsResume = !loaded
+	}
 	if s.needsResume {
 		sandbox, _, approval := preset(s.mode)
 		resume := object{"threadId": id, "excludeTurns": true, "sandbox": sandbox, "approvalPolicy": approval}
@@ -248,6 +272,54 @@ func (c *Codex) Prompt(ctx context.Context, id string, content []domain.ContentB
 			}
 		}
 	}
+}
+
+// Steer targets the observed turn only. The phone already shows this input,
+// so reserve its echo before calling the server (events can beat the ACK).
+func (c *Codex) Steer(ctx context.Context, id string, content []domain.ContentBlock) error {
+	input, err := turnInput(content)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	t := c.turns[id]
+	if t == nil || t.id == "" {
+		c.mu.Unlock()
+		return errors.New("no active Codex turn to steer")
+	}
+	tid := t.id
+	c.mu.Unlock()
+	key := uuid.NewString()
+	var parts []string
+	for _, b := range content {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		} else {
+			parts = append(parts, "[image]")
+		}
+	}
+	text := strings.Join(parts, "\n")
+	t.userMu.Lock()
+	if t.pendingSteers == nil {
+		t.pendingSteers = map[string][]string{}
+	}
+	t.pendingSteers[text] = append(t.pendingSteers[text], key)
+	t.userMu.Unlock()
+	_, err = c.transport.Call(ctx, "turn/steer", object{
+		"threadId": id, "expectedTurnId": tid, "input": input, "clientUserMessageId": key,
+	})
+	if err != nil {
+		t.userMu.Lock()
+		for i, pending := range t.pendingSteers[text] {
+			if pending == key {
+				keys := t.pendingSteers[text]
+				t.pendingSteers[text] = append(keys[:i], keys[i+1:]...)
+				break
+			}
+		}
+		t.userMu.Unlock()
+	}
+	return err
 }
 
 func (c *Codex) Cancel(ctx context.Context, id string) error {
@@ -356,6 +428,8 @@ func (c *Codex) notification(n *Notification) {
 // The first input of a mobile-origin turn already has an optimistic bubble.
 // Subsequent desktop steering messages still need to cross the bridge.
 func (c *Codex) forwardUser(id string, t *activeTurn, item nativeItem) {
+	t.userMu.Lock()
+	defer t.userMu.Unlock()
 	if item.Type != "userMessage" && item.Type != "steeringUserMessage" {
 		return
 	}
@@ -392,7 +466,8 @@ func (c *Codex) forwardUser(id string, t *activeTurn, item nativeItem) {
 		}
 	}
 	t.seenUsers[key] = true
-	if t.mobileInput {
+	// A desktop steer acknowledgement can precede the original phone echo.
+	if t.mobileInput && item.Type == "userMessage" {
 		t.mobileInput = false
 		if !strings.HasPrefix(text, "<send_user_message_question_reply>") {
 			return

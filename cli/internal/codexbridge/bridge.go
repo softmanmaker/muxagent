@@ -408,14 +408,21 @@ func classify(args []string) (bool, error) {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "-c", "--config", "--enable", "--disable", "-C", "--cd", "--profile", "-p", "--log-dir", "--startup-client-info", "--cloud-skills-snapshot", "--code-mode-host":
+		case "--plugin-mcp-launch-cwd", "--mcp-launch-cwd":
+			// Desktop supplies (plugin, server, cwd) or (server, executable,
+			// cwd), sometimes repeatedly. None of these is a subcommand.
+			if !server || i+3 >= len(args) {
+				return false, nil
+			}
+			i += 3
+		case "-c", "--config", "--enable", "--disable", "-C", "--cd", "--profile", "-p", "--log-dir", "--startup-client-info", "--cloud-skills-snapshot", "--code-mode-host", "--forced-login-method":
 			i++
 		case "--listen":
 			if server && (i+1 >= len(args) || args[i+1] != "stdio://") {
 				return false, errors.New("shared Codex requires stdio")
 			}
 			i++
-		case "--", "--help", "-h", "--version", "-V", "--print-startup-config":
+		case "--", "--help", "-h", "--version", "-V", "--print-startup-config", "--startup-oauth", "--startup-sign-out":
 			return false, nil
 		default:
 			if strings.HasPrefix(arg, "-") {

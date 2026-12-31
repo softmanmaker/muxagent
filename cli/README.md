@@ -169,7 +169,12 @@ muxagent codex-desktop --cli /opt/codex/resources/codex -- /opt/codex/Codex
 ```
 
 Once the desktop initializes, the bridge starts or reuses the daemon.
-Run `muxagent daemon status` and look for `Codex Desktop: shared`.
+The launcher prints `Codex Desktop: shared` after the daemon completes its
+handshake. You can also check with `muxagent daemon status`. If an existing
+window was activated without sharing, quit Desktop from the tray before
+launching again. A phone turn already running on a standalone server must
+finish before the daemon can switch to Desktop. Once shared, Desktop can
+steer or interrupt subsequent phone turns in the same thread.
 The bridge restarts a crashed daemon while the desktop is open. Running
 `muxagent daemon stop` stops automatic recovery for this launch.
 

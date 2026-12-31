@@ -632,6 +632,19 @@ func (s *Service) Prompt(ctx context.Context, params appwire.PromptParams) (any,
 		content = []domain.ContentBlock{{Type: "text", Text: params.Text}}
 	}
 
+	if params.Delivery == "steer" {
+		steerer, ok := s.runtime.(interface {
+			Steer(context.Context, string, []domain.ContentBlock) error
+		})
+		if !ok || len(content) == 0 {
+			return nil, "steering requires an active Codex turn and input"
+		}
+		if err := steerer.Steer(ctx, sessionID, content); err != nil {
+			// Never replay an ambiguous or stale steer as a new prompt.
+			return nil, err.Error()
+		}
+		return appwire.AcceptedResult{Accepted: true}, ""
+	}
 	if params.Delivery == "answer" {
 		responder, ok := s.runtime.(interface {
 			AnswerQuestion(context.Context, string, string) (bool, error)

@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
+	"github.com/LaLanMo/muxagent/cli/cmd/muxagent/daemon"
 	"github.com/LaLanMo/muxagent/cli/internal/codexbridge"
 	"github.com/spf13/cobra"
 )
@@ -88,7 +90,36 @@ func codexDesktopCmd() *cobra.Command {
 			gui := exec.CommandContext(cmd.Context(), args[0], args[1:]...)
 			gui.Env = append(os.Environ(), "CODEX_CLI_PATH="+self, codexbridge.RealCLI+"="+real)
 			gui.Stdout, gui.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
-			return gui.Run()
+			if err := gui.Start(); err != nil {
+				return err
+			}
+			// A second Electron launch may just activate the original window.
+			// Never report that as a successful shared launch.
+			exit := make(chan error, 1)
+			go func() { exit <- gui.Wait() }()
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			warning := time.NewTimer(20 * time.Second)
+			defer warning.Stop()
+			const hint = "Codex Desktop sharing not confirmed. Finish active turns, quit Desktop from the tray, then run muxagent codex-desktop again. Check muxagent daemon status for 'Codex Desktop: shared'."
+			for {
+				select {
+				case err := <-exit:
+					if err == nil && !daemon.DesktopShared() {
+						return errors.New(hint)
+					}
+					return err
+				case <-warning.C:
+					fmt.Fprintln(cmd.ErrOrStderr(), hint)
+				case <-ticker.C:
+					if daemon.DesktopShared() {
+						fmt.Fprintln(cmd.OutOrStdout(), "Codex Desktop: shared")
+						ticker.Stop()
+						warning.Stop()
+						return <-exit
+					}
+				}
+			}
 		}}
 	cmd.Flags().StringVar(&cli, "cli", "", "Real Codex CLI bundled with the desktop application")
 	return cmd

@@ -2102,7 +2102,10 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
     final busy =
         sessionStatus.value == SessionStatus.running ||
         sessionStatus.value == SessionStatus.waitingApproval;
-    final interrupt = Get.find<PromptDeliveryPreference>().interrupt.value;
+    final steer =
+        busy &&
+        runtimeId.value == 'codex' &&
+        Get.find<PromptDeliveryPreference>().steer.value;
     final finishDraft = _draft.beginSend(text);
 
     // Snapshot pending images and clear state
@@ -2141,8 +2144,8 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
       parts: parts,
       createdAt: DateTime.now(),
     );
-    _localPrompts.submit(chatState, userMsg, busy: busy, interrupt: interrupt);
-    if (_localPrompts.activeId == userMsg.id) {
+    _localPrompts.submit(chatState, userMsg, busy: busy, steer: steer);
+    if (steer || _localPrompts.activeId == userMsg.id) {
       _refreshMessages();
     }
     isPromptPending.value = true;
@@ -2171,12 +2174,12 @@ class ChatViewModel extends GetxController with WidgetsBindingObserver {
         machineId: machineId,
         sessionId: sessionId,
         content: content,
-        interrupt: interrupt,
+        steer: steer,
       );
       finishDraft(true);
       if (busy && !isClosed) {
         isPromptPending.value = false;
-        AppToast.show(interrupt ? Tx.chatInterrupt.tr : Tx.chatQueue.tr);
+        AppToast.show(steer ? Tx.chatSteer.tr : Tx.chatQueue.tr);
       }
       unawaited(_reconcileSessionTruthAfterAck());
     } catch (e) {

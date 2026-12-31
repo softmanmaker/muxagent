@@ -196,13 +196,11 @@ class SettingsTab extends GetView<SettingsTabViewModel> {
             () => Wrap(
               spacing: 8,
               children: [
-                for (final interrupt in [false, true])
+                for (final steer in [false, true])
                   ChoiceChip(
-                    label: Text(
-                      interrupt ? Tx.chatInterrupt.tr : Tx.chatQueue.tr,
-                    ),
-                    selected: preference.interrupt.value == interrupt,
-                    onSelected: (_) => preference.select(interrupt),
+                    label: Text(steer ? Tx.chatSteer.tr : Tx.chatQueue.tr),
+                    selected: preference.steer.value == steer,
+                    onSelected: (_) => preference.select(steer),
                   ),
               ],
             ),

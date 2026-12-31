@@ -3,16 +3,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// One choice for all machines and open chats, including sessions already open.
 class PromptDeliveryPreference {
-  static const _key = 'chat.interruptOnSend';
+  static const _key = 'chat.steerOnSend';
   final SharedPreferences _prefs;
-  final RxBool interrupt;
+  final RxBool steer;
 
   PromptDeliveryPreference(this._prefs)
-    : interrupt = (_prefs.getBool(_key) ?? false).obs;
+    : steer =
+          (_prefs.getBool(_key) ??
+                  _prefs.getBool('chat.interruptOnSend') ??
+                  false)
+              .obs;
 
   Future<void> select(bool value) async {
-    if (interrupt.value == value) return;
-    interrupt.value = value;
+    if (steer.value == value) return;
+    steer.value = value;
     await _prefs.setBool(_key, value);
   }
 }

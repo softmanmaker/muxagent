@@ -24,9 +24,9 @@ void main() {
   test('each queued prompt follows the preceding summary', () {
     final state = ChatState(sessionId: 's');
     final queue = LocalPromptQueue([]);
-    queue.submit(state, prompt('local-1'), busy: false, interrupt: false);
-    queue.submit(state, prompt('local-2'), busy: true, interrupt: false);
-    queue.submit(state, prompt('local-3'), busy: true, interrupt: false);
+    queue.submit(state, prompt('local-1'), busy: false, steer: false);
+    queue.submit(state, prompt('local-2'), busy: true, steer: false);
+    queue.submit(state, prompt('local-3'), busy: true, steer: false);
     expect(state.messageOrder, ['local-1']);
     expect(queue.afterEvent(state, event(EventType.runFinished, 0)), isFalse);
     expect(queue.afterEvent(state, event(EventType.sessionStatus, 1)), isFalse);
@@ -60,16 +60,17 @@ void main() {
     expect(state.messageOrder.last, 'user-3');
   });
 
-  test('interrupt jumps ahead and rejected input never enters history', () {
+  test('steer stays in the current run without consuming a queued turn', () {
     final state = ChatState(sessionId: 's');
     final queue = LocalPromptQueue([]);
-    queue.submit(state, prompt('queued'), busy: true, interrupt: false);
-    queue.submit(state, prompt('rejected'), busy: true, interrupt: false);
+    queue.submit(state, prompt('queued'), busy: true, steer: false);
+    queue.submit(state, prompt('rejected'), busy: true, steer: false);
     queue.reject(state, 'rejected');
-    queue.submit(state, prompt('interrupt'), busy: true, interrupt: true);
+    queue.submit(state, prompt('steer'), busy: true, steer: true);
+    expect(state.messageOrder, ['steer']);
+    queue.submit(state, prompt('bad'), busy: true, steer: true);
+    queue.reject(state, 'bad');
     queue.afterEvent(state, event(EventType.runFinished, 1));
-    expect(state.messageOrder, ['interrupt']);
-    queue.afterEvent(state, event(EventType.runFailed, 2));
-    expect(state.messageOrder, ['interrupt', 'queued']);
+    expect(state.messageOrder, ['steer', 'queued']);
   });
 }

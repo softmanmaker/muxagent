@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -54,6 +56,92 @@ func TestBridgeRouting(t *testing.T) {
 			require.Contains(t, string(<-p.out), "approvalResolved")
 		}
 	}
+}
+
+// Opt in to running the actual Desktop CLI, with an isolated home and no model calls.
+func TestInstalledCodexSharedStdio(t *testing.T) {
+	cli := os.Getenv("MUXAGENT_TEST_CODEX")
+	if cli == "" {
+		t.Skip("requires installed Codex")
+	}
+	home := t.TempDir()
+	require.NoError(t, os.Chmod(home, 0o700))
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("CODEX_API_KEY", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	args := []string{"-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled",
+		"--plugin-mcp-launch-cwd", "test@bundled", "cua_repl", home,
+		"--mcp-launch-cwd", "node_repl", cli, home}
+	shared, err := classify(args)
+	require.NoError(t, err)
+	require.True(t, shared)
+	server := exec.CommandContext(ctx, cli, args...)
+	server.Dir = home
+	in, err := server.StdinPipe()
+	require.NoError(t, err)
+	out, err := server.StdoutPipe()
+	require.NoError(t, err)
+	l, err := listen(home)
+	require.NoError(t, err)
+	defer l.Close()
+	require.NoError(t, server.Start())
+	defer func() { cancel(); _ = server.Wait() }()
+	desktop, gui := net.Pipe()
+	defer desktop.Close()
+	defer gui.Close()
+	deadline, _ := ctx.Deadline()
+	require.NoError(t, desktop.SetDeadline(deadline))
+	ready := make(chan struct{})
+	go func() {
+		_ = serve(ctx, l, in, out, gui, io.Discard, func(context.Context) { close(ready) })
+	}()
+	_, err = fmt.Fprintln(desktop, `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"muxagent-test","version":"1"},"capabilities":{"experimentalApi":true}}}`)
+	require.NoError(t, err)
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal("Desktop initialization timed out")
+	}
+	_, err = fmt.Fprintln(desktop, `{"method":"initialized"}`)
+	require.NoError(t, err)
+	phone, err := dial(ctx, home)
+	require.NoError(t, err)
+	defer phone.Close()
+	require.NoError(t, phone.SetDeadline(deadline))
+	_, err = fmt.Fprintln(phone, `{"id":1,"method":"thread/loaded/list","params":{}}`)
+	require.NoError(t, err)
+	dec := json.NewDecoder(phone)
+	for {
+		var reply struct {
+			ID     json.RawMessage
+			Result json.RawMessage
+		}
+		require.NoError(t, dec.Decode(&reply))
+		if string(reply.ID) == "1" {
+			require.NotEmpty(t, reply.Result)
+			break
+		}
+	}
+}
+
+func TestDesktopLaunchWithMCPDirectories(t *testing.T) {
+	args := []string{"-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled",
+		"-c", "features.prefer_mxc=true", "--plugin-mcp-launch-cwd", "plugin@bundled", "cua_repl", "C:/User Data",
+		"--mcp-launch-cwd", "node_repl", "C:/Program Files/node.exe", "C:/User Data",
+		"--mcp-launch-cwd", "artifact_session", "node.exe", "C:/User Data"}
+	shared, err := classify(args)
+	require.NoError(t, err)
+	require.True(t, shared)
+	for _, extra := range [][]string{{"proxy"}, {"daemon"}, {"--startup-oauth"}, {"--mcp-launch-cwd", "partial"}} {
+		ok, err := classify(append(args, extra...))
+		require.NoError(t, err)
+		require.False(t, ok)
+	}
+	_, err = classify(append(args, "--listen", "unix://"))
+	require.ErrorContains(t, err, "requires stdio")
 }
 
 func TestServerInvocation(t *testing.T) {

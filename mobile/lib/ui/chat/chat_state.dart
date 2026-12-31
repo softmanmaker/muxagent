@@ -19,10 +19,15 @@ class LocalPromptQueue {
     ChatState target,
     Message message, {
     required bool busy,
-    required bool interrupt,
+    required bool steer,
   }) {
+    if (busy && steer) {
+      // An in-turn instruction has no new run or separate completion.
+      target.finalizeMessage(message);
+      return;
+    }
     if (busy || waiting.isNotEmpty) {
-      waiting.insert(interrupt ? 0 : waiting.length, message);
+      waiting.add(message);
       return;
     }
     activeId = message.id;

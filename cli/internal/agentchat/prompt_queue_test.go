@@ -33,6 +33,32 @@ func (r *queueRuntime) Prompt(ctx context.Context, id string, content []domain.C
 }
 func (r *queueRuntime) Cancel(_ context.Context, id string) error { r.cancels <- id; return nil }
 
+type steerRuntime struct {
+	queueRuntime
+	err   error
+	input string
+}
+
+func (r *steerRuntime) Steer(_ context.Context, id string, content []domain.ContentBlock) error {
+	r.input = id + ":" + content[0].Text
+	return r.err
+}
+
+func TestSteerDoesNotCancelOrSchedule(t *testing.T) {
+	rt := &steerRuntime{}
+	s := New(Config{Runtime: rt, Transport: noopTransport{}})
+	defer s.Close(context.Background())
+	p := appwire.PromptParams{SessionID: "abc", Text: "more", Delivery: "steer"}
+	result, msg := s.Prompt(t.Context(), p)
+	require.Empty(t, msg)
+	require.Equal(t, appwire.AcceptedResult{Accepted: true}, result)
+	require.Equal(t, "abc:more", rt.input)
+	rt.err = errors.New("turn changed")
+	_, msg = s.Prompt(t.Context(), p)
+	require.Equal(t, "turn changed", msg)
+	require.Empty(t, s.prompts)
+}
+
 func TestPromptQueueWaitsForTurnCompletion(t *testing.T) {
 	rt := &queueRuntime{starts: make(chan string, 5), finish: make(chan struct{}, 5), cancels: make(chan string, 5)}
 	rt.pending = make(chan bool, 4)
