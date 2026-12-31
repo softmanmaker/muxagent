@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,17 @@ func desktopPaths(ctx context.Context, args []string, cli string) ([]string, str
 	return args, real, err
 }
 
+func desktopLaunchArgs(args []string, elevated bool) []string {
+	// Electron can relaunch through the shell and lose both the caller's
+	// elevation and its per-launch CODEX_CLI_PATH. Preserve an already
+	// elevated launch on the first invocation, before any user arguments.
+	const keepElevation = "--do-not-de-elevate"
+	if !elevated || slices.Contains(args, keepElevation) {
+		return args
+	}
+	return append([]string{keepElevation}, args...)
+}
+
 // Scope the override to this GUI invocation. In particular, never change
 // user PATH, launchd, the registry or the installed Codex executable.
 func codexDesktopCmd() *cobra.Command {
@@ -87,7 +99,7 @@ func codexDesktopCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			gui := exec.CommandContext(cmd.Context(), args[0], args[1:]...)
+			gui := exec.CommandContext(cmd.Context(), args[0], desktopLaunchArgs(args[1:], desktopLauncherElevated())...)
 			gui.Env = append(os.Environ(), "CODEX_CLI_PATH="+self, codexbridge.RealCLI+"="+real)
 			gui.Stdout, gui.Stderr = cmd.OutOrStdout(), cmd.ErrOrStderr()
 			if err := gui.Start(); err != nil {

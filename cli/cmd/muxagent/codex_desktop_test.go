@@ -9,6 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDesktopLaunchArgs(t *testing.T) {
+	const flag = "--do-not-de-elevate"
+	require.Empty(t, desktopLaunchArgs(nil, false))
+	require.Equal(t, []string{flag}, desktopLaunchArgs(nil, true))
+	custom := []string{"--profile", "my profile"}
+	require.Equal(t, custom, desktopLaunchArgs(custom, false))
+	require.Equal(t, []string{flag, "--profile", "my profile"}, desktopLaunchArgs(custom, true))
+	require.Equal(t, []string{flag}, desktopLaunchArgs([]string{flag}, true))
+}
+
 func TestCodexDesktopExplicitPaths(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
